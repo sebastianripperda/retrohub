@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 9.1.1 ist installiert.
+RetroHub 9.4.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
@@ -279,6 +279,10 @@ Optionen werden als Umgebungsvariablen vor den Befehl geschrieben, z. B. `VMID=1
 | `TLS` | HTTPS mit lokaler Zertifizierungsstelle (0/1) | `1` |
 | `UNATTENDED_UPGRADES` | Automatische Sicherheitsupdates (0/1) | `1` |
 | `APT_PROXY` | APT-Proxy, z. B. `http://192.168.1.10:3142` | – |
+| `TRUSTED_PROXY` | IP eines Anmelde-Proxys, dessen `Remote-User` als Anmeldung gilt; `off` = aus (siehe unten) | bisherige Einstellung, neu: aus |
+| `PORTAL_URL` | Adresse des Anmelde-Portals für „Zum Portal (dort abmelden)“; `off` = ohne | bisherige Einstellung |
+| `PORTAL_NAME` | Name des Portals in der Oberfläche | bisherige Einstellung, neu: „Anmelde-Portal“ |
+| `PORTAL_SKIP_USERS` | Portal-Konten ohne automatische Anmeldung, mit Komma getrennt | bisherige Einstellung, neu: leer |
 | `GAMES` | Emulatoren bei der Installation laden (0/1) | `1` |
 | `EMULATORS` | `all` oder Auswahl, z. B. `core-fceumm,core-snes9x,core-mgba` | `all` |
 | `GAMES_MIRROR` | Eigene Quelle für Emulator-Pakete statt npm | – |
@@ -291,6 +295,21 @@ Optionen werden als Umgebungsvariablen vor den Befehl geschrieben, z. B. `VMID=1
 Schalter: `--dry-run` (nur prüfen), `--update` (aktualisieren), `--uninstall` (entfernen), `--yes` (Rückfragen automatisch bestätigen), `--help`.
 
 **Ports im Container:** 80/443 für die App, 8080/8443 für Emulatoren und Netplay. Wenn eine Firewall dazwischen liegt, alle vier freigeben.
+
+### Hinter einem Anmelde-Proxy (Single Sign-on)
+
+Steht vor RetroHub ein Reverse-Proxy, der selbst anmeldet (z. B. Caddy mit `forward_auth`, Authelia, Authentik oder ein eigenes Heimnetz-Portal) und danach den Header `Remote-User` setzt, kann RetroHub diese Anmeldung übernehmen:
+
+```bash
+VMID=120 TRUSTED_PROXY=192.168.1.5 PORTAL_URL=https://portal.example.lan PORTAL_NAME="Heimnetz-Portal" PORTAL_SKIP_USERS=admin ./install.sh --update
+```
+
+- RetroHub glaubt dem Header **nur von dieser IP**. Von allen anderen Adressen entfernt nginx ihn, auch `X-Forwarded-For` und `X-Forwarded-Proto` zählen nur von dort.
+- **Der Proxy muss `Remote-User` aus eingehenden Anfragen selbst entfernen** und nur nach erfolgreicher Anmeldung setzen. Sonst kann sich jeder, der den Proxy erreicht, als beliebiger Benutzer ausgeben.
+- `PORTAL_NAME` legt fest, wie das Portal in RetroHub heißt (Standard „Anmelde-Portal“). `PORTAL_SKIP_USERS` nennt Portal-Konten, die nie automatisch angemeldet oder angelegt werden, z. B. technische Konten wie `admin`.
+- Benutzernamen im Proxy und in RetroHub müssen übereinstimmen. Unbekannte Namen werden als Konto „Mitglied“ ohne Passwort angelegt; ein Admin kann die Rolle ändern oder das Konto sperren. Kinderprofile und Admin-Rechte vergibt weiterhin nur RetroHub.
+- Die Anmeldung mit Passwort bleibt möglich (z. B. direkt über die IP des Containers).
+- Ausschalten: `TRUSTED_PROXY=off` beim nächsten Update.
 
 ---
 

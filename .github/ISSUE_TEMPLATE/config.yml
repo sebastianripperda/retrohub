@@ -1,0 +1,3 @@
+# Nur die Formulare „Fehler melden“ und „Funktion vorschlagen“ anbieten.
+# Den Weg für vertrauliche Sicherheitsmeldungen zeigt GitHub automatisch an (SECURITY.md).
+blank_issues_enabled: false

@@ -1,0 +1,45 @@
+name: Fehler melden
+description: Etwas funktioniert nicht wie beschrieben
+labels: [fehler]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke für die Meldung! Bitte **keine Spieldateien, ROMs oder BIOS-Dateien** anhängen oder verlinken.
+        Sicherheitslücken bitte nicht hier, sondern vertraulich melden (siehe SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: RetroHub-Version
+      placeholder: z. B. 9.4.0
+    validations:
+      required: true
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Bereich
+      options: [Installer, Oberfläche, Emulator / Spiel startet nicht, Spielstände, Couch-Modus, Netplay, Bibliothek / Import, Konten / Kinderprofile, Sicherung, Sonstiges]
+    validations:
+      required: true
+  - type: textarea
+    id: was
+    attributes:
+      label: Was ist passiert, was hast du erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Schritte zum Nachstellen
+      placeholder: "1. …\n2. …"
+  - type: input
+    id: umgebung
+    attributes:
+      label: Umgebung
+      placeholder: "Proxmox VE 8.x, Container Debian 12, Browser/Gerät, betroffenes System (z. B. SNES)"
+  - type: textarea
+    id: log
+    attributes:
+      label: Ausgabe oder Protokoll
+      description: Installer-Ausgabe, Protokolldatei oder Browser-Konsole (Passwörter und Einrichtungscodes entfernen)
+      render: text

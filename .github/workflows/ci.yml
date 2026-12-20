@@ -1,0 +1,39 @@
+name: Prüfungen
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Statische Prüfungen und Backend-Test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            server/package-lock.json
+      - name: Entwicklungswerkzeuge installieren
+        run: npm ci --no-audit --no-fund
+      - name: Server-Abhängigkeiten installieren
+        working-directory: server
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Statische Prüfungen
+        run: npm run check
+      - name: Backend-Test
+        run: npm test
+      - name: Release-Archiv probeweise bauen
+        run: npm run build
+      - name: Installer-Trockenlauf gegen das gebaute Archiv (ohne Proxmox, nur Paketprüfung)
+        run: |
+          V="$(tr -d '[:space:]' < VERSION)"
+          mkdir -p /tmp/probe && tar -xzf "dist/RetroHub-v${V}-AutoInstaller.tar.gz" -C /tmp/probe
+          cd "/tmp/probe/RetroHub-v${V}" && sha256sum --quiet -c SHA256SUMS && echo "Paket vollständig und Prüfsummen korrekt"

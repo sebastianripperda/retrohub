@@ -1,0 +1,53 @@
+name: Release
+
+# Start entweder über die Webseite (Actions → Release → Run workflow)
+# oder per Git-Tag vX.Y.Z. Die Version kommt immer aus der Datei VERSION.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Release-Archiv bauen und veröffentlichen
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Version bestimmen
+        id: version
+        run: |
+          V="$(tr -d '[:space:]' < VERSION)"
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_NAME}" != "v${V}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} passt nicht zur Datei VERSION (${V})." >&2; exit 1
+          fi
+          echo "tag=v${V}" >> "${GITHUB_OUTPUT}"
+      - name: Prüfen
+        run: |
+          npm ci --no-audit --no-fund
+          (cd server && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+          npm run check
+          npm test
+      - name: Archiv bauen
+        run: npm run build
+      - name: Release-Text wählen (eigener Text aus docs/releases, sonst Abschnitt aus CHANGELOG.md)
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if [ -f "docs/releases/${TAG}.md" ]; then cp "docs/releases/${TAG}.md" dist/RELEASE_NOTES.md; fi
+          test -s dist/RELEASE_NOTES.md
+      - name: GitHub-Release anlegen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: RetroHub ${{ steps.version.outputs.tag }}
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            dist/RetroHub-${{ steps.version.outputs.tag }}-AutoInstaller.tar.gz
+            dist/RetroHub-${{ steps.version.outputs.tag }}-AutoInstaller.tar.gz.sha256

@@ -1,0 +1,18 @@
+name: Funktion vorschlagen
+description: Idee oder Verbesserung für RetroHub
+labels: [wunsch]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Welches Problem soll gelöst werden?
+    validations:
+      required: true
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Vorschlag
+  - type: textarea
+    id: alternativen
+    attributes:
+      label: Alternativen, die du erwogen hast

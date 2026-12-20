@@ -4,7 +4,7 @@
 
 [Installationsleitfaden](INSTALLATIONSLEITFADEN.md) · [Änderungen](CHANGELOG.md) · [Testbericht](docs/TESTBERICHT.md) · [English summary](README.en.md)
 
-![Startseite von RetroHub](https://github.com/sebastianripperda/retrohub/blob/main/RetroHub-social-preview.png)
+![Startseite von RetroHub](docs/screenshots/start.png)
 
 > [!IMPORTANT]
 > RetroHub enthält **keine Spiele, ROMs oder BIOS-Dateien** und lädt auch keine aus dem Internet. Du fügst nur Dateien hinzu, an denen du die Rechte hast – zum Beispiel Sicherungen eigener Module, Homebrew oder frei lizenzierte Spiele.
@@ -21,6 +21,7 @@
 | **Couch-Modus** | Ein Bildschirm zeigt das Spiel, bis zu vier Handys werden per QR-Code zu Controllern |
 | **Netplay** | Gemeinsam spielen, jede Person am eigenen Gerät – über einen eigenen Server im Heimnetz *(experimentell)* |
 | **Gemeinsam** | Konten, Freunde, Chat, Mitteilungen, Turniere |
+| **Single Sign-on** | Optional Anmeldung über einen vorgeschalteten Proxy (`Remote-User`), z. B. ein Heimnetz-Portal – nur von einer festgelegten Proxy-IP |
 | **Betrieb** | Installer mit Trockenlauf, Update ohne Datenverlust, tägliche Sicherung, vollständige Sicherung mit Spieldateien, Installation ohne Internet |
 
 <p align="center">

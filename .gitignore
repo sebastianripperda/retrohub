@@ -1,0 +1,14 @@
+# Abhängigkeiten (werden per npm ci installiert bzw. beim Release-Bau mitgeliefert)
+node_modules/
+# Build-Ergebnisse
+dist/
+SHA256SUMS
+*.tar.gz
+*.tar.gz.sha256
+# Laufzeitdaten und Testreste
+/data/
+*.log
+.restore-*
+# Systemdateien
+.DS_Store
+Thumbs.db

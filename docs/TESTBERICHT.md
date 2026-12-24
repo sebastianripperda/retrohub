@@ -1,10 +1,35 @@
-# Testbericht RetroHub 9.1.1
+# Testbericht RetroHub
+
+## 9.4.0 – echter Proxmox-Host (20.12.2026)
+
+Seit 9.2.0 läuft RetroHub produktiv auf einem echten Proxmox-VE-Host. 9.2.0, 9.3.0 und 9.4.0 wurden dort jeweils mit dem Release-Archiv per `./install.sh --update` eingespielt.
+
+Umgebung: Proxmox VE 9.1, unprivilegierter LXC mit Debian 13, Node.js 20, nginx 1.26, systemd. Zugriff im Heimnetz über einen vorgeschalteten Reverse-Proxy mit HTTPS. Der Proxy meldet Benutzer per Single Sign-on (`Remote-User`) an.
+
+| Bereich | Ergebnis |
+|---|---|
+| Updates 9.1.0 → 9.2.0 → 9.3.0 → 9.4.0 auf dem echten Host | erfolgreich, Selbsttest grün, Konten und Daten erhalten |
+| Debian 13, systemd-Härtung, HTTPS im Browser | **real** im Dauerbetrieb |
+| Single Sign-on: `Remote-User` vom festgelegten Proxy | angenommen, echte Client-IP aus `X-Forwarded-For`, Cookie mit `Secure` |
+| Single Sign-on: derselbe Header von anderen Rechnern und aus dem Container | abgewiesen |
+| `PORTAL_SKIP_USERS` (technisches Portal-Konto) | wird nicht angemeldet, kein Konto angelegt |
+| Backend-Test unter Linux (`tests/api-test.js`) | **169 von 169** |
+| Backend-Test unter Windows | 165 bestanden, 4 übersprungen (brauchen `tar` und Unix-Dateirechte) |
+| ShellCheck 0.9.0 (wie GitHub CI) und aktuelle Version | ohne Befund |
+| `npm run check` inklusive Versionsangaben in allen Kopfzeilen | sauber |
+| Stylesheet-Aufräumung: berechnete Styles aller Elemente vorher/nachher, 14 Ansichten × hell/dunkel × 1280/500 px | **56 von 56** identisch |
+| nginx-Konfiguration mit Proxy-Regeln (`nginx -t`) | gültig |
+| Release-Archiv aus GitHub Actions: Prüfsumme | passt |
+
+Weiterhin nicht systematisch getestet: Firefox und Safari, echte Gamepads, Netplay über WLAN.
+
+## 9.1.1 – nachgebildete Umgebung (16.11.2026)
 
 Getestet am 16.11.2026: frische Installation aus dem Release-Archiv 9.1.1, alle Testreihen gegen diese Installation. Zusätzlich wurde das Archiv aus dem Git-Repository mit `scripts/build-release.sh` gebaut und daraus installiert (identischer Weg wie die GitHub Action). Die Ergebnisse für 9.1.0 (Update von 9.0.0) gelten unverändert.
 
 Umgebung: Ubuntu 24.04 als Container-Ersatz, nginx 1.24, Node.js 22, Chromium (Playwright) mit Software-Grafik, axe-core 4.10.2, ShellCheck 0.11. Testdateien: ausschließlich frei lizenzierte Homebrew-Programme sowie selbst erzeugte Test-Discs und -Bilder; nicht im Paket.
 
-## Was real und was simuliert getestet wurde
+### Was real und was simuliert getestet wurde
 
 | Teil | Art des Tests |
 |---|---|
@@ -14,7 +39,7 @@ Umgebung: Ubuntu 24.04 als Container-Ersatz, nginx 1.24, Node.js 22, Chromium (P
 | Server, Emulatoren, Spielstände, Couch, Netplay, Altersfreigabe, Cover, Sicherung, Oberfläche | **real**, mehrere Browser gleichzeitig |
 | Debian 12/13, systemd-Härtung, HTTPS im Browser, Firefox, Safari, echte Handys/Gamepads/GPU | **nicht getestet** |
 
-## Ergebnisse
+### Ergebnisse
 
 | Bereich | Ergebnis |
 |---|---|
@@ -32,13 +57,13 @@ Umgebung: Ubuntu 24.04 als Container-Ersatz, nginx 1.24, Node.js 22, Chromium (P
 
 Neue Prüfungen im Backend-Test (Auszug): Kind sieht nicht eingestufte Spiele nicht; Spieldaten, Cover, Couch und Netplay-Räume respektieren die Freigabe; nur Eltern/Admins ändern die Grenze; Cover nur PNG/JPEG/WebP bis 2 MB (SVG/Text abgelehnt); Discs nur innerhalb eines Systems zusammenführbar; `.m3u` im Archiv mit natürlicher Sortierung; Vollsicherung mit `tar -tf` lesbar, inklusive langer Namen; vollständige Wiederherstellung stellt Spiele, Dateien und BIOS her; Archive mit `../`, ohne Datendatei oder beschädigt werden abgelehnt, ohne den Bestand zu verändern.
 
-## Während der Entwicklung gefunden und behoben
+### Während der Entwicklung gefunden und behoben
 
 1. **Netplay ohne Bildtakt:** EmulatorJS 4.2.3 erwartet `Module.postMainLoop`, das der Kern-Build nicht aufruft. RetroHub taktet die Netplay-Schleife jetzt selbst; drei Folgefehler in EmulatorJS werden beim Laden gezielt korrigiert.
 2. **Doppelte Route für Kinderprofile:** Die neue Freigabe-Route hätte die PIN-Änderung verdeckt. Zusammengeführt, Test ergänzt.
 3. **Fehler-Beobachter je Schreibvorgang** im ZIP- und TAR-Strom (Speicherleck-Warnung bei großen Sicherungen).
 
-## Bekannte Grenzen
+### Bekannte Grenzen
 
 - **Netplay ist experimentell:** getestet mit NES im lokalen Netz auf einem Rechner; über WLAN mit Verzögerung und bei anspruchsvollen Systemen (PSP, N64) nicht geprüft.
 - **Disc-Wechsel:** Die Disc-Liste wird erzeugt und von EmulatorJS bei PlayStation bevorzugt; mit echten Mehrdisc-Spielen konnte mangels freier Abbilder nicht getestet werden. Bei anderen CD-Systemen startet Disc 1.

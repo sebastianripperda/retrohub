@@ -16,8 +16,17 @@
 - **Kids' profiles with age ratings:** children only see and start games up to their limit; unrated games stay hidden.
 - **Couch mode:** one screen runs the game, up to four phones act as controllers (QR code).
 - **Netplay** on the local network (experimental) with a built-in server compatible with EmulatorJS.
-- **Single sign-on (optional):** accept the login of an upstream reverse proxy (`Remote-User` header, e.g. a home-network portal) – only from one configured proxy IP (`TRUSTED_PROXY`).
+- **Single sign-on (optional):** accept the login of an upstream reverse proxy (`Remote-User` header, e.g. Caddy `forward_auth`, Authelia, Authentik or a home-network portal) – only from one configured proxy IP (`TRUSTED_PROXY`). Unknown users get a regular account automatically; `PORTAL_NAME` sets how the portal is called in the UI, `PORTAL_SKIP_USERS` lists technical portal accounts that are never signed in, `PORTAL_URL` adds a “sign out at the portal” link.
 - Friends, chat, tournaments, full backup including game files, offline installation.
+
+<p align="center">
+  <img src="docs/screenshots/bibliothek.png" alt="Game library with cover art and system badges" width="62%">
+  <img src="docs/screenshots/controller.png" alt="Phone used as a controller in couch mode" width="22%">
+</p>
+
+## Status
+
+RetroHub has been running continuously on a real Proxmox VE 9.1 host since version 9.2.0 (Debian 13, systemd, HTTPS behind a reverse proxy). Updates were applied there with the release archive, without data loss. Tested with games on NES, Game Boy Advance, Nintendo DS and PSP. Details (German): [docs/TESTBERICHT.md](docs/TESTBERICHT.md). Feedback from other Proxmox hosts, Firefox, Safari, mobile devices and gamepads is very welcome as an [issue](../../issues).
 
 ## Installation
 
@@ -32,7 +41,7 @@ tar -xzf RetroHub-v*-AutoInstaller.tar.gz && cd RetroHub-v*/
 
 Step-by-step guide (German): [INSTALLATIONSLEITFADEN.md](INSTALLATIONSLEITFADEN.md).
 
-The installer prints the address and a **setup code** used to create the first (admin) account in the browser. Options are set as environment variables, e.g. `IMPORT_DIR=/mnt/nas/games ./install.sh`; see `./install.sh --help`.
+The installer prints the address and a **setup code** used to create the first (admin) account in the browser. Options are set as environment variables, e.g. `IMPORT_DIR=/mnt/nas/games ./install.sh` or, behind a reverse proxy, `TRUSTED_PROXY=192.168.1.5 PORTAL_URL=https://portal.example.lan ./install.sh`; see `./install.sh --help`. Updates keep all data and settings: `VMID=<id> ./install.sh --update`.
 
 ## Development
 

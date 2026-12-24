@@ -68,7 +68,9 @@ Alle Optionen, NAS-Import, Installation ohne Internet, Update, Fehlerbehebung: *
 
 ## Stand
 
-RetroHub wurde gegen eine nachgebildete Proxmox-Umgebung und in Chromium getestet – mit Spielen auf NES, Game Boy Advance, Nintendo DS und PSP. Rückmeldungen von echten Proxmox-Hosts, aus Firefox, Safari und von Mobilgeräten sind sehr willkommen: bitte als [Issue](../../issues).
+RetroHub läuft seit Version 9.2.0 im Dauerbetrieb auf einem echten Proxmox VE 9.1 (Debian 13, systemd, HTTPS hinter einem Reverse-Proxy). Updates wurden dort mit dem Release-Archiv eingespielt, ohne Datenverlust. Mit Spielen getestet wurden NES, Game Boy Advance, Nintendo DS und PSP. Einzelheiten stehen im [Testbericht](docs/TESTBERICHT.md).
+
+Rückmeldungen von anderen Proxmox-Hosts, aus Firefox und Safari, von Mobilgeräten und mit Gamepads sind sehr willkommen, bitte als [Issue](../../issues).
 
 ## Mitmachen
 

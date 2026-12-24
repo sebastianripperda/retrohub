@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# RetroHub 9.5.0 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
+# RetroHub 9.5.1 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
 # Aufruf: setup-in-ct.sh <staging-verzeichnis>
 # Umgebungsvariablen: RH_VERSION, RH_TLS (0|1), RH_HOSTNAME, RH_ADDR, RH_FORCE_APT (0|1), RH_UNATTENDED (0|1),
 #                     RH_APT_PROXY, RH_GAMES (0|1), RH_GAMES_MIRROR,
 #                     RH_TRUSTED_PROXY (IP | off | keep), RH_PORTAL_URL (URL | off | keep),
 #                     RH_PORTAL_NAME (Text | off | keep), RH_PORTAL_SKIP (Namen | off | keep)
+#                     RH_PORTAL_API_KEY (new | off | keep), RH_PORTAL_API_FROM (IP | off | keep)
 set -Eeuo pipefail
 STAGE=${1:?Staging-Verzeichnis fehlt}
 RH_VERSION=${RH_VERSION:-unbekannt}; RH_TLS=${RH_TLS:-1}; RH_HOSTNAME=${RH_HOSTNAME:-$(hostname)}
@@ -12,6 +13,7 @@ RH_ADDR=${RH_ADDR:-}; RH_FORCE_APT=${RH_FORCE_APT:-0}; RH_UNATTENDED=${RH_UNATTE
 RH_GAMES=${RH_GAMES:-1}; RH_GAMES_MIRROR=${RH_GAMES_MIRROR:-}; RH_EMULATORS=${RH_EMULATORS:-all}
 RH_TRUSTED_PROXY=${RH_TRUSTED_PROXY:-keep}; RH_PORTAL_URL=${RH_PORTAL_URL:-keep}
 RH_PORTAL_NAME=${RH_PORTAL_NAME:-keep}; RH_PORTAL_SKIP=${RH_PORTAL_SKIP:-keep}
+RH_PORTAL_API_KEY=${RH_PORTAL_API_KEY:-keep}; RH_PORTAL_API_FROM=${RH_PORTAL_API_FROM:-keep}
 WEBROOT=/var/www/retrohub; TLSDIR=/etc/retrohub/tls; OPT=/opt/retrohub; DATA=/var/lib/retrohub; SVC_USER=retrohub
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 LANG=C.UTF-8
 log() { printf '[container] %s\n' "$*"; }
@@ -154,24 +156,38 @@ http_get() { # $1 Port, $2 Pfad, [$3 Zusatzheader]
 }
 # --- 7a. Anmelde-Proxy (Remote-User): Einstellung übernehmen oder beibehalten ---
 PROXY_ENV=/etc/retrohub/proxy.env
-TRUSTED_PROXY=""; PORTAL_URL=""; PORTAL_NAME=""; PORTAL_SKIP=""
+TRUSTED_PROXY=""; PORTAL_URL=""; PORTAL_NAME=""; PORTAL_SKIP=""; PORTAL_API_FROM=""
 if [[ -s "${PROXY_ENV}" ]]; then
   TRUSTED_PROXY=$(sed -n 's/^TRUSTED_PROXY=//p' "${PROXY_ENV}" | head -n1)
   PORTAL_URL=$(sed -n 's/^PORTAL_URL=//p' "${PROXY_ENV}" | head -n1)
   PORTAL_NAME=$(sed -n 's/^PORTAL_NAME=//p' "${PROXY_ENV}" | head -n1)
   PORTAL_SKIP=$(sed -n 's/^PORTAL_SKIP=//p' "${PROXY_ENV}" | head -n1)
+  PORTAL_API_FROM=$(sed -n 's/^PORTAL_API_FROM=//p' "${PROXY_ENV}" | head -n1)
 fi
 case "${RH_TRUSTED_PROXY}" in keep) ;; off) TRUSTED_PROXY="" ;; *) TRUSTED_PROXY="${RH_TRUSTED_PROXY}" ;; esac
 case "${RH_PORTAL_URL}" in keep) ;; off) PORTAL_URL="" ;; *) PORTAL_URL="${RH_PORTAL_URL}" ;; esac
 case "${RH_PORTAL_NAME}" in keep) ;; off) PORTAL_NAME="" ;; *) PORTAL_NAME="${RH_PORTAL_NAME}" ;; esac
 case "${RH_PORTAL_SKIP}" in keep) ;; off) PORTAL_SKIP="" ;; *) PORTAL_SKIP="${RH_PORTAL_SKIP}" ;; esac
+case "${RH_PORTAL_API_FROM}" in keep) ;; off) PORTAL_API_FROM="" ;; *) PORTAL_API_FROM="${RH_PORTAL_API_FROM}" ;; esac
+[[ -z "${PORTAL_API_FROM}" || "${PORTAL_API_FROM}" =~ ^[0-9A-Fa-f:.]+$ ]] || fail "PORTAL_API_FROM ist keine IP-Adresse: ${PORTAL_API_FROM}" 12
 [[ -z "${TRUSTED_PROXY}" || "${TRUSTED_PROXY}" =~ ^[0-9A-Fa-f:.]+$ ]] || fail "TRUSTED_PROXY ist keine IP-Adresse: ${TRUSTED_PROXY}" 12
 [[ -z "${PORTAL_URL}" || "${PORTAL_URL}" =~ ^https?://[A-Za-z0-9.:/_%?=\&#-]+$ ]] || fail "PORTAL_URL muss mit http:// oder https:// beginnen" 12
 [[ -z "${PORTAL_NAME}" || "${PORTAL_NAME}" =~ ^[[:alnum:]\ ._ÄÖÜäöüß-]{1,40}$ ]] || fail "PORTAL_NAME enthält unerlaubte Zeichen" 12
 [[ -z "${PORTAL_SKIP}" || "${PORTAL_SKIP}" =~ ^[a-z0-9_.,-]{1,200}$ ]] || fail "PORTAL_SKIP_USERS enthält unerlaubte Zeichen" 12
 install -d -m 0755 /etc/retrohub
-printf 'TRUSTED_PROXY=%s\nPORTAL_URL=%s\nPORTAL_NAME=%s\nPORTAL_SKIP=%s\n' "${TRUSTED_PROXY}" "${PORTAL_URL}" "${PORTAL_NAME}" "${PORTAL_SKIP}" > "${PROXY_ENV}"; chmod 0644 "${PROXY_ENV}"
+printf 'TRUSTED_PROXY=%s\nPORTAL_URL=%s\nPORTAL_NAME=%s\nPORTAL_SKIP=%s\nPORTAL_API_FROM=%s\n' "${TRUSTED_PROXY}" "${PORTAL_URL}" "${PORTAL_NAME}" "${PORTAL_SKIP}" "${PORTAL_API_FROM}" > "${PROXY_ENV}"; chmod 0644 "${PROXY_ENV}"
 if [[ -n "${TRUSTED_PROXY}" ]]; then log "Anmeldung über Anmelde-Proxy: an (vertraut nur ${TRUSTED_PROXY})"; else log "Anmeldung über Anmelde-Proxy: aus"; fi
+# Lese-Schlüssel für Portal-Kacheln: nur in einer Datei (0640 root:retrohub), nie in Umgebung, Protokoll oder Prozessliste
+PORTAL_KEYFILE=/etc/retrohub/portal-api.key; PORTAL_KEY_NEW=""
+case "${RH_PORTAL_API_KEY}" in
+  keep) ;;
+  off) rm -f "${PORTAL_KEYFILE}"; log "Portal-Schlüssel entfernt" ;;
+  new) PORTAL_KEY_NEW=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+       ( umask 027; printf '%s\n' "${PORTAL_KEY_NEW}" > "${PORTAL_KEYFILE}" ); chown root:"${SVC_USER}" "${PORTAL_KEYFILE}"; chmod 0640 "${PORTAL_KEYFILE}"
+       log "Portal-Schlüssel neu erzeugt (steht in ${PORTAL_KEYFILE})" ;;
+  *) fail "PORTAL_API_KEY: new, off oder keep" 12 ;;
+esac
+if [[ -s "${PORTAL_KEYFILE}" ]]; then log "Portal-Schlüssel aktiv${PORTAL_API_FROM:+ (nur von ${PORTAL_API_FROM})}"; fi
 DROPIN=/etc/systemd/system/retrohub.service.d/proxy.conf
 if [[ -n "${TRUSTED_PROXY}" ]]; then
   install -d /etc/systemd/system/retrohub.service.d
@@ -179,6 +195,7 @@ if [[ -n "${TRUSTED_PROXY}" ]]; then
   if [[ -n "${PORTAL_URL}" ]]; then printf 'Environment=RETROHUB_PORTAL_URL=%s\n' "${PORTAL_URL}" >> "${DROPIN}"; fi
   if [[ -n "${PORTAL_NAME}" ]]; then printf 'Environment="RETROHUB_PORTAL_NAME=%s"\n' "${PORTAL_NAME}" >> "${DROPIN}"; fi
   if [[ -n "${PORTAL_SKIP}" ]]; then printf 'Environment=RETROHUB_REMOTE_SKIP=%s\n' "${PORTAL_SKIP}" >> "${DROPIN}"; fi
+  if [[ -n "${PORTAL_API_FROM}" ]]; then printf 'Environment=RETROHUB_PORTAL_API_FROM=%s\n' "${PORTAL_API_FROM}" >> "${DROPIN}"; fi
 else
   rm -f "${DROPIN}"
 fi

@@ -1,4 +1,4 @@
-/* RetroHub 9.5.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 9.5.1 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';

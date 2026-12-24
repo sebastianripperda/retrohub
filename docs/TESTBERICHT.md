@@ -1,5 +1,12 @@
 # Testbericht RetroHub
 
+## 9.5.1 – eigenständig ohne Portal geprüft (24.12.2026)
+
+- **Frische Installation ohne Portal-Optionen** aus dem Release-Archiv in einen neuen, unprivilegierten Container auf Proxmox VE 9.1 (`./install.sh --yes`, DHCP): Selbsttest grün, 34 Emulator-Kerne, Einrichtungscode angezeigt. Admin per Einrichtungscode angelegt, ein freies NES-Spiel hochgeladen und im Browser gestartet: 60 Bilder/s, Eingaben und Spielstände funktionieren. Danach mit `./install.sh --uninstall` vollständig entfernt.
+- **Ohne Portal keine Wirkung von Portal-Headern:** `Remote-User` von außen wird ignoriert (nicht angemeldet), ein Portal-Schlüssel ohne Einrichtung wird mit 401 abgewiesen.
+- **Mit Lese-Schlüssel:** Abruf der Übersicht nur von der festgelegten IP und nur mit gültigem Schlüssel (200), sonst 401; andere Routen 403; der Schlüssel steht in keinem Protokoll.
+- Backend-Test unter Linux: 216 von 216; `npm run check` und ShellCheck ohne Befund.
+
 ## 9.5.0 – Sammlungen, Spielzeit, Ersatz-Emulatoren, Portal-Übersicht (24.12.2026)
 
 - **Backend-Test unter Linux:** 208 von 208 (neu: Sammlungen inklusive Kindersicht, Spielzeit-Grenze mit Takt, Zeitfenster und Sperre der Spieldaten, Verlängern per Eltern-Passwort und Eltern-Konto, Ersatz-Kerne, Portal-Übersicht). `npm run check` und ShellCheck ohne Befund.

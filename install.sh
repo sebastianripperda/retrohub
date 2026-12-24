@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# RetroHub 9.5.0 – Installer für Proxmox VE (unprivilegierter LXC: nginx, RetroHub-Server, Emulatoren)
+# RetroHub 9.5.1 – Installer für Proxmox VE (unprivilegierter LXC: nginx, RetroHub-Server, Emulatoren)
 #
 #   ./install.sh                 Neuinstallation (Werte per Umgebungsvariable)
 #   ./install.sh --dry-run       Nur prüfen und anzeigen, nichts verändern
@@ -13,7 +13,7 @@
 set -Eeuo pipefail
 umask 022
 
-readonly RH_VERSION="9.5.0"
+readonly RH_VERSION="9.5.1"
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly DIR
 
@@ -42,6 +42,8 @@ TRUSTED_PROXY=${TRUSTED_PROXY:-keep}
 PORTAL_URL=${PORTAL_URL:-keep}
 PORTAL_NAME=${PORTAL_NAME:-keep}
 PORTAL_SKIP_USERS=${PORTAL_SKIP_USERS:-keep}
+PORTAL_API_KEY=${PORTAL_API_KEY:-keep}
+PORTAL_API_FROM=${PORTAL_API_FROM:-keep}
 GAMES=${GAMES:-1}
 GAMES_MIRROR=${GAMES_MIRROR:-}
 GAMES_DIR=${GAMES_DIR:-}
@@ -96,6 +98,8 @@ Einstellungen über Umgebungsvariablen (Standardwert in Klammern):
   PORTAL_URL          Adresse des Anmelde-Portals für den Link "Zum Portal (dort abmelden)". off = ohne
   PORTAL_NAME         Name des Portals in der Oberfläche, z. B. "Heimnetz-Portal" (Anmelde-Portal)
   PORTAL_SKIP_USERS   Portal-Namen ohne automatische Anmeldung, z. B. admin,service (leer)
+  PORTAL_API_KEY      new = Lese-Schlüssel für eine Portal-Kachel erzeugen (nur Übersicht und Cover), off = entfernen
+  PORTAL_API_FROM     IP, von der allein der Portal-Schlüssel gilt, z. B. die des Portal-Servers (leer = jede)
   GAMES               Emulatoren bei der Installation nachladen, 0 oder 1 (1)
   EMULATORS           all oder Auswahl, z. B. core-fceumm,core-snes9x,core-mgba (all)
   GAMES_MIRROR        eigene Quelle für Emulator-Pakete statt npm, z. B. http://nas.lan/retrohub (leer)
@@ -157,6 +161,8 @@ validate_proxy() {
   [[ "${TRUSTED_PROXY}" == keep || "${TRUSTED_PROXY}" == off ]] || valid_ipv4 "${TRUSTED_PROXY}" || [[ "${TRUSTED_PROXY}" =~ ^[0-9a-fA-F:]+$ && "${TRUSTED_PROXY}" == *:* ]] || err "TRUSTED_PROXY '${TRUSTED_PROXY}' ist keine IP-Adresse (oder off)."
   [[ "${PORTAL_URL}" == keep || "${PORTAL_URL}" == off || "${PORTAL_URL}" =~ ^https?://[A-Za-z0-9.:/_%?=\&#-]+$ ]] || err "PORTAL_URL muss mit http:// oder https:// beginnen (oder off)."
   [[ "${PORTAL_NAME}" == keep || "${PORTAL_NAME}" == off || "${PORTAL_NAME}" =~ ^[[:alnum:]\ ._ÄÖÜäöüß-]{1,40}$ ]] || err "PORTAL_NAME: 1–40 Zeichen, Buchstaben, Ziffern, Leerzeichen, Punkt, Bindestrich."
+  [[ "${PORTAL_API_KEY}" == keep || "${PORTAL_API_KEY}" == off || "${PORTAL_API_KEY}" == new ]] || err "PORTAL_API_KEY: new, off oder keep."
+  [[ "${PORTAL_API_FROM}" == keep || "${PORTAL_API_FROM}" == off ]] || valid_ipv4 "${PORTAL_API_FROM}" || err "PORTAL_API_FROM '${PORTAL_API_FROM}' ist keine IPv4-Adresse (oder off)."
   [[ "${PORTAL_SKIP_USERS}" == keep || "${PORTAL_SKIP_USERS}" == off || "${PORTAL_SKIP_USERS}" =~ ^[a-z0-9_.,-]{1,200}$ ]] || err "PORTAL_SKIP_USERS: Benutzernamen mit Komma getrennt, z. B. admin,service."
 }
 
@@ -388,7 +394,7 @@ push_and_setup() {
   pct exec "${VMID}" -- bash -c 'mkdir -p /root/retrohub-stage && tar -xzf /root/retrohub-payload.tgz -C /root/retrohub-stage'
   pct exec "${VMID}" -- env RH_VERSION="${RH_VERSION}" RH_TLS="${TLS}" RH_HOSTNAME="${CT_HOSTNAME}" RH_ADDR="${CT_IP}" \
     RH_FORCE_APT="${force_apt}" RH_UNATTENDED="${UNATTENDED_UPGRADES}" RH_APT_PROXY="${APT_PROXY}" \
-    RH_TRUSTED_PROXY="${TRUSTED_PROXY}" RH_PORTAL_URL="${PORTAL_URL}" RH_PORTAL_NAME="${PORTAL_NAME}" RH_PORTAL_SKIP="${PORTAL_SKIP_USERS}" \
+    RH_TRUSTED_PROXY="${TRUSTED_PROXY}" RH_PORTAL_URL="${PORTAL_URL}" RH_PORTAL_NAME="${PORTAL_NAME}" RH_PORTAL_SKIP="${PORTAL_SKIP_USERS}" RH_PORTAL_API_KEY="${PORTAL_API_KEY}" RH_PORTAL_API_FROM="${PORTAL_API_FROM}" \
     RH_GAMES="${GAMES}" RH_GAMES_MIRROR="${GAMES_MIRROR}" RH_EMULATORS="${EMULATORS}" \
     bash /root/retrohub-stage/lib/setup-in-ct.sh /root/retrohub-stage | tee "${TMP}/setup.out" \
     || die "Einrichtung im Container fehlgeschlagen (Details oben)." 29

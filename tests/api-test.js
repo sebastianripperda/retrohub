@@ -67,7 +67,8 @@ async function portalTests() {
   });
   const cookieOf = (r, name) => { const c = r.setCookies.find((x) => x.startsWith(name + '=')); return c ? c.split(';')[0] : null; };
   const RU = (n, more) => Object.assign({ 'Remote-User': n }, more || {});
-  const srv2 = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA2, RETROHUB_PORT: String(PORT2), RETROHUB_REMOTE_USER: '1', RETROHUB_PORTAL_URL: 'https://portal.example.test', RETROHUB_PORTAL_NAME: 'Testportal', RETROHUB_REMOTE_SKIP: 'dienst, backup' }), stdio: ['ignore', 'pipe', 'pipe'] });
+  const PKEY = crypto.randomBytes(32).toString('base64url'); fs.writeFileSync(path.join(DATA2, 'portal-api.key'), PKEY + '\n');
+  const srv2 = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA2, RETROHUB_PORT: String(PORT2), RETROHUB_REMOTE_USER: '1', RETROHUB_PORTAL_API_KEYFILE: path.join(DATA2, 'portal-api.key'), RETROHUB_PORTAL_URL: 'https://portal.example.test', RETROHUB_PORTAL_NAME: 'Testportal', RETROHUB_REMOTE_SKIP: 'dienst, backup' }), stdio: ['ignore', 'pipe', 'pipe'] });
   let log2 = ''; srv2.stdout.on('data', (d) => { log2 += d; }); srv2.stderr.on('data', (d) => { log2 += d; });
   try {
     for (let i = 0; i < 50; i++) { try { if ((await call('GET', '/api/health')).status === 200) break; } catch (e) { /* noch nicht da */ } await sleep(100); }
@@ -135,6 +136,15 @@ async function portalTests() {
     check('Portal: Cookie bei HTTPS mit Secure', r.setCookies.some((c) => c.startsWith('rh_session=') && /; Secure/.test(c)));
     r = await call('GET', '/api/admin/audit', null, [adminPw]); const log = JSON.stringify(r.body);
     check('Portal: Anlage und Anmeldung werden protokolliert', log.includes('angelegt-über-portal') && log.includes('angemeldet-über-portal'));
+    // Lese-Schlüssel für Portal-Kacheln (9.5.1)
+    const PK = (u, k) => ({ Authorization: 'Bearer ' + (k || PKEY), 'X-Portal-User': u });
+    r = await call('GET', '/api/portal/summary', null, null, PK('anna')); check('Portal-Schlüssel: Übersicht für das genannte Konto', r.status === 200 && r.body.status === 'ok' && Array.isArray(r.body.lastPlayed) && !r.setCookies.some((c) => c.startsWith('rh_session=')));
+    r = await call('GET', '/api/portal/summary', null, null, PK('anna', 'x'.repeat(43))); check('Portal-Schlüssel: falscher Schlüssel abgelehnt', r.status === 401);
+    r = await call('GET', '/api/portal/summary', null, null, PK('niemand')); check('Portal-Schlüssel: unbekannter Name ergibt 404', r.status === 404);
+    r = await call('GET', '/api/library', null, null, PK('admin')); check('Portal-Schlüssel gilt nicht für andere Routen', r.status === 403);
+    r = await call('GET', '/api/admin/users', null, null, PK('admin')); check('Portal-Schlüssel gibt keine Admin-Rechte', r.status === 403);
+    r = await call('GET', '/api/library/1/cover', null, null, PK('anna')); check('Portal-Schlüssel: Cover-Route erreichbar (hier ohne Spiel 404)', r.status === 404);
+    r = await call('GET', '/api/admin/audit', null, [adminPw]); check('Portal-Schlüssel steht nicht im Protokoll', !JSON.stringify(r.body).includes(PKEY) && !log2.includes(PKEY));
   } catch (e) { check('Portal: unerwarteter Fehler', false, e.stack); console.log(log2.slice(-2000)); }
   finally { try { srv2.kill('SIGTERM'); } catch (e) { /* schon beendet */ } }
 }
@@ -401,6 +411,7 @@ async function portalTests() {
     r = await req('GET', '/api/portal/summary', null, J);
     check('Portal-Übersicht: Version, Spiele, zuletzt gespielt', r.status === 200 && r.body.status === 'ok' && typeof r.body.games === 'number' && r.body.lastPlayed[0] && r.body.lastPlayed[0].id === gid && r.body.lastPlayed[0].play === '/#play/' + gid && r.body.playtimeToday === null, JSON.stringify(r.body.lastPlayed));
     r = await req('GET', '/api/portal/summary'); check('Portal-Übersicht nur angemeldet', r.status === 401);
+    r = await req('GET', '/api/portal/summary', null, null, { Authorization: 'Bearer ' + 'y'.repeat(43), 'X-Portal-User': 'admin' }); check('Ohne eingerichteten Portal-Schlüssel (eigenständig) bleibt Bearer wirkungslos', r.status === 401);
     r = await req('GET', '/api/portal/summary', null, M); check('Portal-Übersicht für Kinder mit Spielzeit', r.status === 200 && r.body.playtimeToday && typeof r.body.playtimeToday.allowed === 'boolean');
     // Admin
     r = await req('GET', '/api/admin/system', null, A); check('Admin: Systemstatus', r.body.users === 3 && typeof r.body.memory.rss === 'number');

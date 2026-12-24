@@ -1,5 +1,5 @@
 'use strict';
-/* RetroHub-Server 9.5.0 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
+/* RetroHub-Server 9.5.1 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
    Lauscht nur auf 127.0.0.1; nginx stellt /api und /ws nach außen bereit. */
 const http = require('http');
 const crypto = require('crypto');
@@ -11,7 +11,7 @@ const { Store } = require('./lib/store');
 const wslib = require('./lib/ws');
 
 const ROOT = path.join(__dirname, '..');
-const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.5.0'; } })();
+const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.5.1'; } })();
 const DATA = process.env.RETROHUB_DATA || '/var/lib/retrohub';
 const PORT = Number(process.env.RETROHUB_PORT || 3000);
 const BIND = process.env.RETROHUB_BIND || '127.0.0.1';
@@ -28,6 +28,10 @@ const REMOTE_USER = process.env.RETROHUB_REMOTE_USER === '1';
 const PORTAL_URL = /^https?:\/\/[^\s"'<>]+$/.test(process.env.RETROHUB_PORTAL_URL || '') ? process.env.RETROHUB_PORTAL_URL : null;
 const PORTAL_NAME = String(process.env.RETROHUB_PORTAL_NAME || 'Anmelde-Portal').replace(/[<>"]/g, '').trim().slice(0, 40) || 'Anmelde-Portal';
 /* Portal-Namen, die nie automatisch angemeldet oder angelegt werden (z. B. technische Konten wie „admin“) */
+// Lese-Schlüssel für Portal-Kacheln (9.5.1): nur GET /api/portal/summary und Cover, Schlüssel aus Datei (nie aus der Umgebung)
+const PORTAL_KEYFILE = process.env.RETROHUB_PORTAL_API_KEYFILE || '/etc/retrohub/portal-api.key';
+const PORTAL_API_FROM = String(process.env.RETROHUB_PORTAL_API_FROM || '').trim();
+const PORTAL_KEY_HASH = (() => { try { const k = fs.readFileSync(PORTAL_KEYFILE, 'utf8').trim(); return k.length >= 32 ? crypto.createHash('sha256').update(k).digest() : null; } catch (e) { return null; } })();
 const PORTAL_SKIP = new Set(String(process.env.RETROHUB_REMOTE_SKIP || '').toLowerCase().split(/[\s,]+/).filter(Boolean));
 
 const store = new Store(DB_DIR);
@@ -135,6 +139,20 @@ function portalAccount(name, req) {
   return user.disabled ? null : user;
 }
 /* Bei jeder API-Anfrage: Portal-Anmeldung übernehmen, wenn keine passende Sitzung besteht */
+function portalApiUser(req, pathname) {
+  const m = /^Bearer\s+([A-Za-z0-9_-]{16,200})$/.exec(String(req.headers.authorization || ''));
+  if (!m || !PORTAL_KEY_HASH) return null;
+  if (req.method !== 'GET' || !(pathname === '/api/portal/summary' || /^\/api\/library\/\d+\/cover$/.test(pathname))) fail(403, 'Der Portal-Schlüssel gilt nur für die Übersicht');
+  const ip = clientIp(req);
+  if (hits('papi:' + ip) >= 10) fail(429, 'Zu viele Fehlversuche – bitte später erneut');
+  const given = crypto.createHash('sha256').update(m[1]).digest();
+  if ((PORTAL_API_FROM && ip !== PORTAL_API_FROM) || !crypto.timingSafeEqual(given, PORTAL_KEY_HASH)) {
+    limited('papi:' + ip, Infinity, 600e3); log('Portal-Schlüssel abgelehnt von', ip); fail(401, 'Portal-Schlüssel ungültig');
+  }
+  const u = findByName(req.headers['x-portal-user']);
+  if (!u || u.disabled) fail(404, 'Kein RetroHub-Konto für diesen Namen');
+  return u;
+}
 const PORTAL_PATHS = new Set(['/api/login', '/api/logout', '/api/register', '/api/login/portal']);
 function portalSession(req, res, u, pathname) {
   const name = remoteName(req);
@@ -1120,7 +1138,7 @@ const server = http.createServer(async (req, res) => {
     const r = routes.find((x) => x.method === req.method && x.re.test(url.pathname));
     if (!r) fail(routes.some((x) => x.re.test(url.pathname)) ? 405 : 404, 'Nicht gefunden');
     if (req.method !== 'GET' && (req.headers['x-retrohub'] !== '1' || !sameOrigin(req))) fail(403, 'Ungültige Anfrageherkunft');
-    const u = portalSession(req, res, sessionUser(req), url.pathname);
+    const u = portalApiUser(req, url.pathname) || portalSession(req, res, sessionUser(req), url.pathname);
     if (r.opts.auth !== false) need(u, r.opts.role);
     const params = {}; const mm = r.re.exec(url.pathname); r.keys.forEach((k, i) => { params[k] = decodeURIComponent(mm[i + 1]); });
     const body = req.method === 'GET' || r.opts.raw ? {} : await readBody(req, r.opts.limit || 64 * 1024);

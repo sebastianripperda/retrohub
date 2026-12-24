@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 9.5.0 ist installiert.
+RetroHub 9.5.1 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
@@ -287,6 +287,8 @@ Optionen werden als Umgebungsvariablen vor den Befehl geschrieben, z. B. `VMID=1
 | `TRUSTED_PROXY` | IP eines Anmelde-Proxys, dessen `Remote-User` als Anmeldung gilt; `off` = aus (siehe unten) | bisherige Einstellung, neu: aus |
 | `PORTAL_URL` | Adresse des Anmelde-Portals für „Zum Portal (dort abmelden)“; `off` = ohne | bisherige Einstellung |
 | `PORTAL_NAME` | Name des Portals in der Oberfläche | bisherige Einstellung, neu: „Anmelde-Portal“ |
+| `PORTAL_API_KEY` | `new` erzeugt einen Lese-Schlüssel für eine Portal-Kachel, `off` entfernt ihn | bisheriger Schlüssel, neu: keiner |
+| `PORTAL_API_FROM` | IP, von der allein der Portal-Schlüssel gilt | bisherige Einstellung, neu: jede |
 | `PORTAL_SKIP_USERS` | Portal-Konten ohne automatische Anmeldung, mit Komma getrennt | bisherige Einstellung, neu: leer |
 | `GAMES` | Emulatoren bei der Installation laden (0/1) | `1` |
 | `EMULATORS` | `all` oder Auswahl, z. B. `core-fceumm,core-snes9x,core-mgba` | `all` |
@@ -315,6 +317,17 @@ VMID=120 TRUSTED_PROXY=192.168.1.5 PORTAL_URL=https://portal.example.lan PORTAL_
 - Benutzernamen im Proxy und in RetroHub müssen übereinstimmen. Unbekannte Namen werden als Konto „Mitglied“ ohne Passwort angelegt; ein Admin kann die Rolle ändern oder das Konto sperren. Kinderprofile und Admin-Rechte vergibt weiterhin nur RetroHub.
 - Die Anmeldung mit Passwort bleibt möglich (z. B. direkt über die IP des Containers).
 - Ausschalten: `TRUSTED_PROXY=off` beim nächsten Update.
+
+**Kachel im Portal (optional, ab 9.5.1):** Ein Portal-Server kann für eine Kachel die Übersicht `GET /api/portal/summary` (Status, zuletzt gespielte Spiele, bei Kindern die Spielzeit) und die Cover abrufen. Dafür erzeugt der Installer einen Lese-Schlüssel, der nur diese zwei Abrufe erlaubt – keine Anmeldung, keine Spieldateien, keine Spielstände:
+
+```bash
+VMID=120 PORTAL_API_KEY=new PORTAL_API_FROM=192.168.1.6 ./install.sh --update
+pct exec 120 -- cat /etc/retrohub/portal-api.key   # Schlüssel einmal ablesen und im Portal eintragen
+```
+
+- Der Portal-Server fragt mit `Authorization: Bearer <Schlüssel>` und `X-Portal-User: <Benutzername>` an; RetroHub antwortet mit den Daten dieses Kontos (unbekannter Name: 404).
+- `PORTAL_API_FROM` lässt den Schlüssel nur von dieser IP gelten (empfohlen). Der Schlüssel liegt nur in `/etc/retrohub/portal-api.key` (0640), nie im Protokoll.
+- Neuer Schlüssel: `PORTAL_API_KEY=new`, entfernen: `PORTAL_API_KEY=off`. Ohne Schlüssel läuft RetroHub wie bisher – ein Portal ist nicht nötig.
 
 ---
 

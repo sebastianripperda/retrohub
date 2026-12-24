@@ -1,5 +1,11 @@
 # Änderungsprotokoll
 
+## 9.5.1
+
+### Neu
+- **Lese-Schlüssel für Portal-Kacheln (optional):** `PORTAL_API_KEY=new` erzeugt einen Schlüssel, mit dem ein Portal-Server `GET /api/portal/summary` und die Cover für ein genanntes Konto abrufen kann (`Authorization: Bearer …`, `X-Portal-User: …`). Er gilt nur für diese zwei lesenden Abrufe, auf Wunsch nur von einer IP (`PORTAL_API_FROM`), liegt nur in einer geschützten Datei und erscheint nie im Protokoll. Fehlversuche werden begrenzt. Ohne Schlüssel ändert sich nichts – RetroHub braucht kein Portal.
+
+
 ## 9.5.0
 
 ### Neu

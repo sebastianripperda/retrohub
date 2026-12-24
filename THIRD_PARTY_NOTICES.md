@@ -53,7 +53,7 @@ Der Installer lädt die folgenden Pakete aus der npm-Registry (Version 4.2.3, je
 
 | Komponente | Lizenz | Zweck |
 |---|---|---|
-| Socket.IO 4.8.1 und Abhängigkeiten (engine.io, ws, cors, debug u. a.) | MIT | Netplay-Server (`server/node_modules`) |
+| Socket.IO 4.8.4 und Abhängigkeiten (engine.io, ws, cors, debug u. a.) | MIT | Netplay-Server (`server/node_modules`) |
 
 Die genauen Versionen stehen in `server/package-lock.json`, die Lizenztexte in den jeweiligen Paketordnern.
 

@@ -13,6 +13,9 @@
 - **Emulators for 35 systems** via EmulatorJS 4.2.3 (NES, SNES, N64, Game Boy/Color/Advance, DS, Virtual Boy, PlayStation, PSP, Master System, Mega Drive, Game Gear, Mega-CD, 32X, Saturn, Atari 2600/5200/7800/Lynx/Jaguar, PC Engine, PC-FX, Neo Geo Pocket, WonderSwan, ColecoVision, 3DO, arcade (FBNeo, MAME 2003+), Amiga, C64/C128/PET/Plus4/VIC-20, MS-DOS). Not possible in the browser: GameCube, Wii, PS2.
 - **Game library:** upload (up to 2 GB, multiple files per game), download from a URL, or import from a read-only NAS folder; cover art, description, year, genre; multi-disc games with automatic `.m3u`; BIOS management per system.
 - **Save states on the server:** three slots plus autosave on exit, in-game save memory.
+- **Daily play time for kids:** parents set minutes per day and allowed hours; enforced by the server, extendable with a parent password.
+- **Collections and filters:** own collections (e.g. “German”), automatic ones (for kids, two players, per genre, favourites, recently played), filters by system, genre, rating and players.
+- **Weak devices:** a faster alternative emulator for Nintendo DS, Nintendo 64 and Sega systems, selectable per device.
 - **Kids' profiles with age ratings:** children only see and start games up to their limit; unrated games stay hidden.
 - **Couch mode:** one screen runs the game, up to four phones act as controllers (QR code).
 - **Netplay** on the local network (experimental) with a built-in server compatible with EmulatorJS.

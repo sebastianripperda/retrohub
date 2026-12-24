@@ -1,6 +1,6 @@
 {
   "name": "retrohub",
-  "version": "9.4.2",
+  "version": "9.5.0",
   "private": true,
   "description": "Lokale Retro-Spielesammlung für Proxmox LXC – Emulatoren im Browser, offline im Heimnetz",
   "license": "MIT",

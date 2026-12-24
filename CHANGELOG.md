@@ -1,5 +1,15 @@
 # Änderungsprotokoll
 
+## 9.5.0
+
+### Neu
+- **Sammlungen und Filter:** Admins legen eigene Sammlungen an (z. B. „Auf Deutsch“) und ordnen Spiele im Bearbeiten-Dialog zu. Automatisch gibt es Favoriten, Zuletzt gespielt, Für Kinder, Zu zweit und je Genre. Neue Filter: Genre und Freigabe; neue Sortierungen: zuletzt gespielt, meistgespielt. Die Auswahl bleibt auf dem Gerät gespeichert. Kinder sehen nur Sammlungen mit freigegebenen Spielen.
+- **Spielzeit-Grenze für Kinderprofile:** Minuten pro Tag, erlaubte Uhrzeiten und Zuschlag am Wochenende. Gezählt wird nur, während ein Spiel läuft; Hinweise 5 und 1 Minute vor dem Ende, danach automatisch speichern und schließen. Verlängern im Eltern-Konto oder am Gerät mit Eltern-Passwort. Der Server liefert außerhalb der Spielzeit keine Spieldaten aus.
+- **Schnellere Emulatoren für schwache Geräte:** DeSmuME 2015 (Nintendo DS), ParaLLEl N64 (Nintendo 64) und PicoDrive (Master System, Mega Drive, Game Gear, Mega-CD) als Alternative, pro Gerät und Spiel wählbar. Spielstände werden je Emulator getrennt geführt. Läuft ein Spiel 20 Sekunden deutlich zu langsam, schlägt RetroHub die schnelle Variante vor.
+- **Schnittstelle für eine Portal-Kachel:** `GET /api/portal/summary` (nur angemeldet) liefert Version, Status, Anzahl der Spiele, zuletzt gespielte Spiele mit Startlink, laufende Spiele, Netplay- und Couch-Räume sowie bei Kindern die heutige Spielzeit. `/#play/<id>` öffnet ein Spiel direkt.
+- `scripts/emutest.mjs --core fast` testet die Ersatz-Emulatoren.
+
+
 ## 9.4.2
 
 ### Behoben

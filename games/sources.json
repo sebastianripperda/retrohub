@@ -809,6 +809,52 @@
      "replace": "\"options\": { \"defaultWebGL2\": true, \"requireThreads\": true,"
     }
    ]
+  },
+  {
+   "id": "core-desmume2015",
+   "title": "Nintendo DS (schnell)",
+   "core": "desmume2015",
+   "license": "GPL-2.0",
+   "url": "https://registry.npmjs.org/@emulatorjs/core-desmume2015/-/core-desmume2015-4.2.3.tgz",
+   "sha256": "6c0045f52aec2a1dd002e1601416007b146d45b35f24d50c07c27ecd2b020955",
+   "size": 4295031,
+   "files": [
+    {
+     "from": "package/desmume2015-legacy-wasm.data",
+     "to": "cores/desmume2015-legacy-wasm.data"
+    },
+    {
+     "from": "package/desmume2015-wasm.data",
+     "to": "cores/desmume2015-wasm.data"
+    },
+    {
+     "from": "package/reports/desmume2015.json",
+     "to": "cores/reports/desmume2015.json"
+    }
+   ]
+  },
+  {
+   "id": "core-parallel_n64",
+   "title": "Nintendo 64 (schnell)",
+   "core": "parallel_n64",
+   "license": "GPL-2.0",
+   "url": "https://registry.npmjs.org/@emulatorjs/core-parallel_n64/-/core-parallel_n64-4.2.3.tgz",
+   "sha256": "b83cb21ac25b84db646737119083836607f37b0b94833d40669d8d72cca81d5a",
+   "size": 4232586,
+   "files": [
+    {
+     "from": "package/parallel_n64-legacy-wasm.data",
+     "to": "cores/parallel_n64-legacy-wasm.data"
+    },
+    {
+     "from": "package/parallel_n64-wasm.data",
+     "to": "cores/parallel_n64-wasm.data"
+    },
+    {
+     "from": "package/reports/parallel_n64.json",
+     "to": "cores/reports/parallel_n64.json"
+    }
+   ]
   }
  ]
 }

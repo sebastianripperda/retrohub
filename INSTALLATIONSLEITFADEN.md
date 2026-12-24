@@ -105,12 +105,12 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 9.4.2 ist installiert.
+RetroHub 9.5.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
               https://192.168.1.50/  (Zertifikat der lokalen CA: http://192.168.1.50/retrohub-ca.crt)
-  Emulatoren  32 Kerne installiert (Ports 8080/8443)
+  Emulatoren  34 Kerne installiert (Ports 8080/8443)
   …
   Einrichtungscode: 7KQ2-M9XA
 ```
@@ -164,6 +164,11 @@ Wichtig dabei:
 ---
 
 ## 8. Spielen, Couch-Modus und Netplay
+
+**Spielzeit für Kinder:** Unter *Profil → Kinderprofile* legst du je Kind die Spielzeit pro Tag, die erlaubten Uhrzeiten und einen Zuschlag am Wochenende fest. Gezählt wird nur, während ein Spiel läuft; fünf und eine Minute vor dem Ende erscheint ein Hinweis, danach wird automatisch gespeichert. Verlängern geht im Eltern-Konto („Heute +15 Min.“) oder am Gerät des Kindes mit dem Passwort eines Elternteils. Der Tag beginnt um Mitternacht (Zeitzone `RETROHUB_TZ`, Standard `Europe/Berlin`).
+
+**Schwache Geräte:** Bei Nintendo DS, Nintendo 64 und den Sega-Systemen lässt sich im Spieldetail „Schnell“ wählen. Die Wahl gilt für das jeweilige Gerät; Spielstände sind zwischen „Genau“ und „Schnell“ getrennt.
+
 
 - **Steuerung:** Tastatur, Gamepad (per USB oder Bluetooth am jeweiligen Gerät) oder Touch-Steuerung auf dem Handy. Die Tastenbelegung lässt sich im Emulator-Menü (Zahnrad) anpassen.
 - **Spielstände:** Im Spiel unten auf **Spielstände** – drei Speicherplätze. Beim Schließen speichert RetroHub automatisch; beim nächsten Start erscheint **Weiterspielen**, auch auf einem anderen Gerät.

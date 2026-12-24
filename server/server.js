@@ -1,5 +1,5 @@
 'use strict';
-/* RetroHub-Server 9.4.2 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
+/* RetroHub-Server 9.5.0 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
    Lauscht nur auf 127.0.0.1; nginx stellt /api und /ws nach außen bereit. */
 const http = require('http');
 const crypto = require('crypto');
@@ -11,7 +11,7 @@ const { Store } = require('./lib/store');
 const wslib = require('./lib/ws');
 
 const ROOT = path.join(__dirname, '..');
-const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.4.2'; } })();
+const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.5.0'; } })();
 const DATA = process.env.RETROHUB_DATA || '/var/lib/retrohub';
 const PORT = Number(process.env.RETROHUB_PORT || 3000);
 const BIND = process.env.RETROHUB_BIND || '127.0.0.1';
@@ -81,7 +81,7 @@ setInterval(() => { const t = now(); for (const [k, b] of buckets) if (b.reset <
 /* ---------- Hilfen für Nutzer, Audit, Benachrichtigungen ---------- */
 const NAME_RE = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
 const RATINGS = [0, 6, 12, 16, 18];
-function pub(u) { return u ? { id: u.id, name: u.name, display: u.display, role: u.role, color: u.color, parentId: u.parentId || null, maxRating: u.role === 'child' ? (RATINGS.includes(u.maxRating) ? u.maxRating : 6) : null } : null; }
+function pub(u) { return u ? { id: u.id, name: u.name, display: u.display, role: u.role, color: u.color, parentId: u.parentId || null, maxRating: u.role === 'child' ? (RATINGS.includes(u.maxRating) ? u.maxRating : 6) : null, limitMin: u.role === 'child' ? (u.limitMin || 0) : null, windowFrom: u.role === 'child' ? (u.windowFrom || null) : null, windowTo: u.role === 'child' ? (u.windowTo || null) : null, weekendBonus: u.role === 'child' ? (u.weekendBonus || 0) : null } : null; }
 function displayOf(id) { const u = D().users[id]; return u ? u.display : 'Gelöschtes Konto'; }
 function findByName(name) { return Object.values(D().users).find((u) => u.name === String(name || '').toLowerCase()); }
 function audit(actor, action, detail) {
@@ -257,7 +257,7 @@ route('POST', '/api/me/progress', {}, (req, u, b) => {
   const game = clean(b.game, 40); if (!/^[a-z0-9-]+$/.test(game)) fail(400, 'Spiel-ID ungültig');
   const p = D().progress[u.id] || (D().progress[u.id] = { best: {}, time: {}, plays: {}, last: null });
   const sec = Math.max(0, Math.min(86400, Math.round(Number(b.seconds) || 0)));
-  p.time[game] = (p.time[game] || 0) + sec; p.last = { id: game, at: now() };
+  p.time[game] = (p.time[game] || 0) + sec; p.last = { id: game, at: now() }; (p.at || (p.at = {}))[game] = now();
   let record = false;
   const rounds = b.round === true ? 1 : Math.max(0, Math.min(1000, Math.round(Number(b.rounds) || 0)));
   if (rounds) p.plays[game] = (p.plays[game] || 0) + rounds;
@@ -269,7 +269,7 @@ route('POST', '/api/me/progress', {}, (req, u, b) => {
 });
 
 /* Kinderprofile */
-route('GET', '/api/children', {}, (req, u) => ({ children: Object.values(D().users).filter((c) => c.role === 'child' && (c.parentId === u.id || u.role === 'admin')).map(pub) }));
+route('GET', '/api/children', {}, (req, u) => ({ children: Object.values(D().users).filter((c) => c.role === 'child' && (c.parentId === u.id || u.role === 'admin')).map((c) => Object.assign(pub(c), { playtime: playStatus(c) })) }));
 route('POST', '/api/children', { role: 'adult' }, async (req, u, b) => {
   const name = validName(b.name); const pw = validPw(b.password, 4);
   const c = { id: newId('u'), name, display: clean(b.display, 24) || name, role: 'child', parentId: u.id, maxRating: RATINGS.includes(Number(b.maxRating)) ? Number(b.maxRating) : 6, pwHash: await hashPw(pw), color: COLORS[crypto.randomInt(COLORS.length)], createdAt: new Date().toISOString(), disabled: false };
@@ -281,7 +281,63 @@ route('PATCH', '/api/children/:id', { role: 'adult' }, async (req, u, b, res, p)
   if (b.password !== undefined) { c.pwHash = await hashPw(validPw(b.password, 4)); killSessions(c.id); }
   if (b.display !== undefined) c.display = clean(b.display, 24) || c.display;
   if (b.maxRating !== undefined) { const r = Number(b.maxRating); if (![0, 6, 12, 16].includes(r)) fail(400, 'Freigabe muss 0, 6, 12 oder 16 sein'); c.maxRating = r; sendTo(c.id, { t: 'library' }); }
+  if (b.limitMin !== undefined) { const m = Number(b.limitMin); if (!LIMITS.includes(m)) fail(400, 'Spielzeit: 0, 30, 45, 60, 90, 120 oder 180 Minuten'); c.limitMin = m; }
+  if (b.weekendBonus !== undefined) { const m = Number(b.weekendBonus); if (![0, 30, 60].includes(m)) fail(400, 'Wochenende: 0, 30 oder 60 Minuten'); c.weekendBonus = m; }
+  if (b.windowFrom !== undefined || b.windowTo !== undefined) {
+    const f = b.windowFrom === undefined ? c.windowFrom : b.windowFrom, t = b.windowTo === undefined ? c.windowTo : b.windowTo;
+    if (!f && !t) { c.windowFrom = null; c.windowTo = null; } else { if (hm(f) === null || hm(t) === null || hm(f) >= hm(t)) fail(400, 'Zeitfenster: Beginn und Ende als HH:MM, Beginn vor Ende'); c.windowFrom = f; c.windowTo = t; }
+  }
+  if (b.limitMin !== undefined || b.weekendBonus !== undefined || b.windowFrom !== undefined || b.windowTo !== undefined) sendTo(c.id, { t: 'playtime' });
   store.save(); audit(u, 'kinderprofil-geändert', c.name + (b.maxRating !== undefined ? ' (Freigabe bis ' + c.maxRating + ')' : '')); return { child: pub(c) };
+});
+/* Spielzeit-Grenze (9.5): Tageskonto in Ortszeit (RETROHUB_TZ, Standard Europe/Berlin), Takt jede Minute aus der App */
+const TZ = process.env.RETROHUB_TZ || 'Europe/Berlin';
+const LIMITS = [0, 30, 45, 60, 90, 120, 180];
+const playing = new Map(); // uid -> { game, at } (wer spielt gerade, für die Portal-Übersicht)
+function localNow() {
+  const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; });
+  return { day: o.year + '-' + o.month + '-' + o.day, min: Number(o.hour) * 60 + Number(o.minute), weekend: o.weekday === 'Sat' || o.weekday === 'Sun' };
+}
+function hm(s) { const m = /^(\d{2}):(\d{2})$/.exec(String(s || '')); return m && Number(m[1]) < 24 && Number(m[2]) < 60 ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function ptRec(uid) { const t = localNow(); const all = D().playtime || (D().playtime = {}); if (!all[uid] || all[uid].day !== t.day) all[uid] = { day: t.day, sec: 0, bonus: 0, lastTick: 0 }; return all[uid]; }
+function playStatus(u) {
+  const r = ptRec(u.id), t = localNow(), used = Math.floor(r.sec / 60), child = u.role === 'child';
+  const limit = child && u.limitMin ? u.limitMin + (t.weekend ? (u.weekendBonus || 0) : 0) + (r.bonus || 0) : null;
+  const from = child ? hm(u.windowFrom) : null, to = child ? hm(u.windowTo) : null;
+  let allowed = true, reason = null;
+  if (from !== null && to !== null && (t.min < from || t.min >= to)) { allowed = false; reason = 'window'; }
+  if (limit !== null && used >= limit) { allowed = false; reason = reason || 'limit'; }
+  let remaining = limit === null ? null : Math.max(0, limit - used);
+  if (to !== null && allowed) remaining = remaining === null ? to - t.min : Math.min(remaining, to - t.min);
+  return { usedMin: used, limitMin: limit, remainingMin: remaining, windowFrom: child ? u.windowFrom || null : null, windowTo: child ? u.windowTo || null : null, bonusMin: r.bonus || 0, allowed, reason };
+}
+function playBlockedText(st) { return st.reason === 'window' ? 'Spielen ist nur von ' + st.windowFrom + ' bis ' + st.windowTo + ' Uhr erlaubt' : 'Für heute ist die Spielzeit vorbei'; }
+route('GET', '/api/me/playtime', {}, (req, u) => ({ playtime: playStatus(u) }));
+route('POST', '/api/me/playtime/tick', {}, (req, u, b) => {
+  const r = ptRec(u.id), game = clean(b.game, 40);
+  if (now() - (r.lastTick || 0) >= 50000) { r.sec += 60; r.lastTick = now(); store.save(); } // höchstens ein Takt je Minute zählt
+  if (/^[a-z0-9-]+$/.test(game)) {
+    playing.set(u.id, { game, at: now() });
+    // „Zuletzt gespielt“ auch dann, wenn der Browser ohne Schließen des Spiels beendet wird
+    const pr = D().progress[u.id] || (D().progress[u.id] = { best: {}, time: {}, plays: {}, last: null });
+    (pr.at || (pr.at = {}))[game] = now(); pr.last = { id: game, at: now() }; store.save();
+  }
+  return { playtime: playStatus(u) };
+});
+route('POST', '/api/me/playtime/stop', {}, (req, u) => { playing.delete(u.id); return { ok: true }; });
+// Verlängern: Eltern im eigenen Konto …
+route('POST', '/api/children/:id/playtime', { role: 'adult' }, (req, u, b, res, p) => {
+  const c = ownChild(u, p.id); const m = Number(b.minutes); if (![5, 15, 30, 60].includes(m)) fail(400, 'Verlängerung: 5, 15, 30 oder 60 Minuten');
+  ptRec(c.id).bonus += m; store.save(); sendTo(c.id, { t: 'playtime' }); audit(u, 'spielzeit-verlängert', c.name + ' +' + m + ' Min.'); return { playtime: playStatus(c) };
+});
+// … oder am Gerät des Kindes mit dem Passwort eines Elternteils bzw. Admins
+route('POST', '/api/me/playtime/extend', {}, async (req, u, b) => {
+  if (u.role !== 'child') fail(400, 'Nur für Kinderprofile');
+  if (limited('pt-ext:' + u.id, 5, 10 * 60000)) fail(429, 'Zu viele Versuche – bitte später erneut');
+  const pw = String(b.password || ''); const parents = Object.values(D().users).filter((x) => !x.disabled && x.pwHash && (x.id === u.parentId || x.role === 'admin'));
+  let ok = null; for (const x of parents) if (await verifyPw(pw, x.pwHash)) { ok = x; break; }
+  if (!ok) fail(403, parents.length ? 'Passwort stimmt nicht' : 'Kein Eltern-Passwort hinterlegt – bitte im Eltern-Konto verlängern');
+  ptRec(u.id).bonus += 15; store.save(); audit(ok, 'spielzeit-verlängert', u.name + ' +15 Min. (am Gerät)'); return { playtime: playStatus(u) };
 });
 route('DELETE', '/api/children/:id', { role: 'adult' }, (req, u, b, res, p) => { const c = ownChild(u, p.id); deleteUser(c); audit(u, 'kinderprofil-gelöscht', c.name); return { ok: true }; });
 
@@ -363,7 +419,7 @@ function biosMeta(k) { try { return JSON.parse(fs.readFileSync(path.join(BIOS_DI
 function sysView(s, ic) {
   ic = ic || installedCores(); const bm = biosMeta(s.key);
   const coreOk = ic.ui && ic.cores.has(s.core);
-  return { key: s.key, name: s.name, maker: s.maker, core: s.core, exts: s.exts, maxMB: s.maxMB, players: s.players, bios: s.bios || null, biosHint: s.biosHint || null, biosInstalled: !!bm, biosFile: bm ? bm.filename : null, threads: !!s.threads, noStates: !!s.noStates, experimental: s.experimental || null, archiveIsGame: !!s.archiveIsGame, coreInstalled: coreOk, ready: coreOk && (s.bios !== 'required' || !!bm) };
+  return { key: s.key, name: s.name, maker: s.maker, core: s.core, exts: s.exts, maxMB: s.maxMB, players: s.players, bios: s.bios || null, biosHint: s.biosHint || null, biosInstalled: !!bm, biosFile: bm ? bm.filename : null, threads: !!s.threads, noStates: !!s.noStates, altCore: s.altCore || null, altReady: !!(s.altCore && ic.ui && ic.cores.has(s.altCore)), experimental: s.experimental || null, archiveIsGame: !!s.archiveIsGame, coreInstalled: coreOk, ready: coreOk && (s.bios !== 'required' || !!bm) };
 }
 function lib() { if (!D().library) D().library = {}; return D().library; }
 // Altersfreigabe: Kinder sehen nur eingestufte Spiele bis zu ihrer Freigabegrenze (nicht eingestufte bleiben verborgen)
@@ -383,7 +439,7 @@ function discFiles(g) {
 }
 function gameView(g, ic) {
   const s = SYS[g.system]; const sv = s ? sysView(s, ic) : null;
-  return { id: g.id, title: g.title, system: g.system, systemName: s ? s.name : g.system, desc: g.desc || '', year: g.year || null, genre: g.genre || '', rating: g.rating === undefined ? null : g.rating, cover: g.cover ? g.cover.v : null, discs: discFiles(g).length || null, players: g.players || (s ? Math.min(s.players, 4) : 1), files: g.files.map((f) => ({ name: f.name, size: f.size, src: f.src })), size: g.files.reduce((a, f) => a + f.size, 0), addedAt: g.addedAt, addedBy: displayOf(g.addedBy), ready: !!(sv && sv.ready) };
+  return { id: g.id, title: g.title, system: g.system, systemName: s ? s.name : g.system, desc: g.desc || '', year: g.year || null, genre: g.genre || '', rating: g.rating === undefined ? null : g.rating, cover: g.cover ? g.cover.v : null, discs: discFiles(g).length || null, players: g.players || (s ? Math.min(s.players, 4) : 1), files: g.files.map((f) => ({ name: f.name, size: f.size, src: f.src })), size: g.files.reduce((a, f) => a + f.size, 0), addedAt: g.addedAt, addedBy: displayOf(g.addedBy), collections: g.collections || [], ready: !!(sv && sv.ready) };
 }
 function within(base, p) { const r = path.resolve(base, p); return r === base || r.startsWith(base + path.sep) ? r : null; }
 function filePath(f) {
@@ -422,6 +478,7 @@ async function zipStream(entries, out) { // entries: [{name, path}]
 route('GET', '/api/systems', {}, () => { const ic = installedCores(); return { systems: SYS_LIST.map((s) => sysView(s, ic)), importDir: fs.existsSync(IMPORT_DIR) ? IMPORT_DIR : null }; });
 route('GET', '/api/library', {}, (req, u) => { const ic = installedCores(); return { games: Object.values(lib()).filter((g) => canSee(u, g)).map((g) => gameView(g, ic)).sort((a, b) => a.title.localeCompare(b.title, 'de')) }; });
 route('GET', '/api/library/:id/data', {}, async (req, u, b, res, p) => {
+  if (u.role === 'child') { const st = playStatus(u); if (!st.allowed) fail(403, playBlockedText(st)); }
   const g = visibleGame(u, p.id); const files = g.files.map((f) => ({ name: f.name, path: filePath(f) }));
   for (const f of files) if (!fs.existsSync(f.path)) fail(404, 'Spieldatei fehlt: ' + f.name);
   const discs = discFiles(g);
@@ -559,11 +616,33 @@ route('PATCH', '/api/admin/library/:id', { role: 'admin' }, (req, u, b, res, p) 
   if (b.players !== undefined) g.players = Math.max(1, Math.min(8, Number(b.players) || 1));
   if (b.year !== undefined) { const y = b.year === null || b.year === '' ? null : Number(b.year); if (y !== null && (!Number.isInteger(y) || y < 1970 || y > 2100)) fail(400, 'Jahr ungültig'); g.year = y; }
   if (b.genre !== undefined) g.genre = clean(b.genre, 40);
+  if (b.collections !== undefined) { if (!Array.isArray(b.collections)) fail(400, 'Sammlungen als Liste erwartet'); g.collections = [...new Set(b.collections.map(String).filter((id) => collections()[id]))]; }
   if (b.rating !== undefined) { const r = b.rating === null || b.rating === '' ? null : Number(b.rating); if (r !== null && !RATINGS.includes(r)) fail(400, 'Freigabe muss 0, 6, 12, 16 oder 18 sein'); g.rating = r; }
   store.save(); broadcast({ t: 'library' }); return { game: gameView(g) };
 });
 // Cover (PNG, JPEG, WebP bis 2 MB) – Dateikopf wird geprüft
 const IMG = { png: { mime: 'image/png', ok: (b) => b.slice(0, 8).toString('hex') === '89504e470d0a1a0a' }, jpg: { mime: 'image/jpeg', ok: (b) => b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF }, webp: { mime: 'image/webp', ok: (b) => b.slice(0, 4).toString('binary') === 'RIFF' && b.slice(8, 12).toString('binary') === 'WEBP' } };
+/* Sammlungen (9.5): eigene Sammlungen der Admins; Zuordnung am Spiel (g.collections) */
+function collections() { if (!D().collections) D().collections = {}; return D().collections; }
+function collView(c, u) { return { id: c.id, name: c.name, games: Object.values(lib()).filter((g) => (g.collections || []).includes(c.id) && canSee(u, g)).map((g) => g.id) }; }
+route('GET', '/api/collections', {}, (req, u) => ({ collections: Object.values(collections()).map((c) => collView(c, u)).filter((c) => u.role !== 'child' || c.games.length).sort((a, b) => a.name.localeCompare(b.name, 'de')) }));
+function collName(b, except) {
+  const name = clean(b.name, 40); if (!name) fail(400, 'Name fehlt');
+  if (Object.values(collections()).some((c) => c.id !== except && c.name.toLowerCase() === name.toLowerCase())) fail(409, 'Diese Sammlung gibt es schon');
+  return name;
+}
+route('POST', '/api/admin/collections', { role: 'admin' }, (req, u, b) => {
+  if (Object.keys(collections()).length >= 100) fail(400, 'Höchstens 100 Sammlungen');
+  const c = { id: newId('c'), name: collName(b) }; collections()[c.id] = c; store.save(); audit(u, 'sammlung-angelegt', c.name); broadcast({ t: 'library' }); return { collection: collView(c, u) };
+});
+route('PATCH', '/api/admin/collections/:id', { role: 'admin' }, (req, u, b, res, p) => {
+  const c = collections()[p.id]; if (!c) fail(404, 'Sammlung nicht gefunden'); c.name = collName(b, c.id); store.save(); broadcast({ t: 'library' }); return { collection: collView(c, u) };
+});
+route('DELETE', '/api/admin/collections/:id', { role: 'admin' }, (req, u, b, res, p) => {
+  const c = collections()[p.id]; if (!c) fail(404, 'Sammlung nicht gefunden');
+  for (const g of Object.values(lib())) if (g.collections) g.collections = g.collections.filter((x) => x !== c.id);
+  delete collections()[c.id]; store.save(); audit(u, 'sammlung-gelöscht', c.name); broadcast({ t: 'library' }); return { ok: true };
+});
 route('POST', '/api/admin/library/:id/cover', { role: 'admin', raw: true }, (req, u, b, res, p) => new Promise((resolve, reject) => {
   let g; try { g = findGame(p.id); } catch (e) { req.resume(); return reject(e); }
   const chunks = []; let size = 0, dead = false;
@@ -626,7 +705,7 @@ route('DELETE', '/api/admin/bios/:system', { role: 'admin' }, (req, u, b, res, p
 route('GET', '/api/admin/cores', { role: 'admin' }, () => {
   let src = []; try { src = JSON.parse(fs.readFileSync(SOURCES, 'utf8')).emulators || []; } catch (e) { src = []; }
   const ic = installedCores();
-  return { packages: src.map((e) => ({ id: e.id, title: e.title, core: e.core || null, license: e.license, sizeMB: e.size ? Math.round(e.size / 104857.6) / 10 : null, installed: e.core ? ic.cores.has(e.core) : ic.ui, systems: SYS_LIST.filter((s) => s.core === e.core).map((s) => s.name) })) };
+  return { packages: src.map((e) => ({ id: e.id, title: e.title, core: e.core || null, license: e.license, sizeMB: e.size ? Math.round(e.size / 104857.6) / 10 : null, installed: e.core ? ic.cores.has(e.core) : ic.ui, systems: SYS_LIST.filter((s) => s.core === e.core || s.altCore === e.core).map((s) => s.name + (s.altCore === e.core ? ' (schnell)' : '')) })) };
 });
 
 /* ---------- Spielstände (Speicherplätze je Konto und Spiel) ---------- */
@@ -1016,6 +1095,17 @@ function setupNetplay(httpServer) {
   });
   log('Netplay aktiv (Socket.IO, Namensraum /netplay, experimentell)');
 }
+/* Übersicht für eine Kachel im Heimnetz-Portal (9.5): nur angemeldet, keine Spieldateien, keine fremden Kontodaten */
+route('GET', '/api/portal/summary', {}, (req, u) => {
+  const at = (D().progress[u.id] || {}).at || {};
+  const lastPlayed = Object.entries(at).sort((a, b) => b[1] - a[1]).map(([k, t]) => ({ g: lib()[String(k).replace(/^g/, '')], t }))
+    .filter((x) => x.g && canSee(u, x.g)).slice(0, 3)
+    .map((x) => ({ id: x.g.id, title: x.g.title, system: (SYS[x.g.system] || {}).name || x.g.system, at: new Date(x.t).toISOString(), cover: x.g.cover ? '/api/library/' + x.g.id + '/cover?v=' + x.g.cover.v : null, play: '/#play/' + x.g.id }));
+  const recent = now() - 120000;
+  return { version: VERSION, status: 'ok', games: Object.values(lib()).filter((g) => canSee(u, g)).length, lastPlayed,
+    playingNow: [...playing.values()].filter((x) => x.at >= recent).length, netplayRooms: netRooms.size, couchSessions: couches.size,
+    playtimeToday: u.role === 'child' ? playStatus(u) : null };
+});
 route('GET', '/api/netplay/rooms', {}, (req, u) => ({ rooms: [...netRooms.entries()].filter(([, r]) => canSee(u, lib()[String(r.gameId)] || {})).map(([sid, r]) => ({ id: sid, name: r.name, gameId: r.gameId, gameTitle: r.gameTitle, host: displayOf(r.ownerUid), players: Object.keys(r.players).length, max: r.max, password: !!r.password, createdAt: r.createdAt })) }));
 
 /* ---------- HTTP-Server ---------- */

@@ -2,6 +2,7 @@
 /* RetroHub 9 – unterstützte Systeme (EmulatorJS 4.2.3). key = EmulatorJS-Systemname.
    bios: 'required' | 'optional' | null; biosHint = übliche Dateinamen laut libretro-Dokumentation des Kerns.
    check: optionale Dateikopf-Prüfung für eindeutige Formate (nur wenn die Endung dazu passt).
+   altCore: schnellerer Ersatz-Kern für schwache Geräte (9.5, Wahl pro Gerät und Spiel).
    noStates: Kern kann keine Spielstände speichern (im Emulatortest geprüft; DOS seit 9.4.2 mit Spielständen); experimental: bekannte Einschränkungen. */
 const MB = 1048576;
 const hex = (b, o, h) => b.length >= o + h.length / 2 && b.slice(o, o + h.length / 2).toString('hex') === h;
@@ -9,17 +10,17 @@ const asc = (b, o, s) => b.length >= o + s.length && b.slice(o, o + s.length).to
 const SYSTEMS = [
   { key: 'nes', name: 'NES / Famicom', maker: 'Nintendo', core: 'fceumm', exts: ['.nes', '.fds', '.unf', '.unif'], maxMB: 8, players: 4, check: { '.nes': (b) => asc(b, 0, 'NES\x1a') } },
   { key: 'snes', name: 'Super Nintendo', maker: 'Nintendo', core: 'snes9x', exts: ['.smc', '.sfc', '.swc', '.fig', '.bs'], maxMB: 16, players: 4 },
-  { key: 'n64', name: 'Nintendo 64', maker: 'Nintendo', core: 'mupen64plus_next', exts: ['.n64', '.z64', '.v64'], maxMB: 128, players: 4 },
+  { key: 'n64', name: 'Nintendo 64', maker: 'Nintendo', core: 'mupen64plus_next', altCore: 'parallel_n64', exts: ['.n64', '.z64', '.v64'], maxMB: 128, players: 4 },
   { key: 'gb', name: 'Game Boy / Color', maker: 'Nintendo', core: 'gambatte', exts: ['.gb', '.gbc', '.dmg'], maxMB: 8, players: 1, check: { '.gb': (b) => hex(b, 0x104, 'ceed6666'), '.gbc': (b) => hex(b, 0x104, 'ceed6666') } },
   { key: 'gba', name: 'Game Boy Advance', maker: 'Nintendo', core: 'mgba', exts: ['.gba'], maxMB: 64, players: 1, check: { '.gba': (b) => b.length > 0xB2 && b[0xB2] === 0x96 } },
-  { key: 'nds', name: 'Nintendo DS', maker: 'Nintendo', core: 'melonds', exts: ['.nds'], maxMB: 512, players: 1, bios: 'optional', biosHint: 'bios7.bin, bios9.bin, firmware.bin (als ZIP)', check: { '.nds': (b) => hex(b, 0xC0, '24ffae51') } },
+  { key: 'nds', name: 'Nintendo DS', maker: 'Nintendo', core: 'melonds', altCore: 'desmume2015', exts: ['.nds'], maxMB: 512, players: 1, bios: 'optional', biosHint: 'bios7.bin, bios9.bin, firmware.bin (als ZIP)', check: { '.nds': (b) => hex(b, 0xC0, '24ffae51') } },
   { key: 'vb', name: 'Virtual Boy', maker: 'Nintendo', core: 'beetle_vb', exts: ['.vb', '.vboy'], maxMB: 8, players: 1 },
   { key: 'psx', name: 'PlayStation', maker: 'Sony', core: 'pcsx_rearmed', exts: ['.cue', '.bin', '.iso', '.chd', '.pbp', '.img', '.m3u', '.ecm'], maxMB: 2048, players: 4, bios: 'optional', biosHint: 'scph5501.bin (ohne BIOS: eingebauter Ersatz)' },
   { key: 'psp', name: 'PlayStation Portable', maker: 'Sony', core: 'ppsspp', exts: ['.iso', '.cso', '.pbp', '.elf'], maxMB: 2048, players: 1, threads: true, check: { '.cso': (b) => asc(b, 0, 'CISO'), '.pbp': (b) => asc(b, 0, '\x00PBP'), '.iso': (b) => asc(b, 0x8001, 'CD001') } },
-  { key: 'segaMS', name: 'Sega Master System', maker: 'Sega', core: 'genesis_plus_gx', exts: ['.sms'], maxMB: 8, players: 2 },
-  { key: 'segaMD', name: 'Sega Mega Drive / Genesis', maker: 'Sega', core: 'genesis_plus_gx', exts: ['.md', '.gen', '.smd', '.bin'], maxMB: 16, players: 4 },
-  { key: 'segaGG', name: 'Sega Game Gear', maker: 'Sega', core: 'genesis_plus_gx', exts: ['.gg'], maxMB: 8, players: 1 },
-  { key: 'segaCD', name: 'Sega Mega-CD', maker: 'Sega', core: 'genesis_plus_gx', exts: ['.cue', '.bin', '.iso', '.chd'], maxMB: 1024, players: 2, bios: 'required', biosHint: 'bios_CD_E.bin / bios_CD_U.bin / bios_CD_J.bin' },
+  { key: 'segaMS', name: 'Sega Master System', maker: 'Sega', core: 'genesis_plus_gx', altCore: 'picodrive', exts: ['.sms'], maxMB: 8, players: 2 },
+  { key: 'segaMD', name: 'Sega Mega Drive / Genesis', maker: 'Sega', core: 'genesis_plus_gx', altCore: 'picodrive', exts: ['.md', '.gen', '.smd', '.bin'], maxMB: 16, players: 4 },
+  { key: 'segaGG', name: 'Sega Game Gear', maker: 'Sega', core: 'genesis_plus_gx', altCore: 'picodrive', exts: ['.gg'], maxMB: 8, players: 1 },
+  { key: 'segaCD', name: 'Sega Mega-CD', maker: 'Sega', core: 'genesis_plus_gx', altCore: 'picodrive', exts: ['.cue', '.bin', '.iso', '.chd'], maxMB: 1024, players: 2, bios: 'required', biosHint: 'bios_CD_E.bin / bios_CD_U.bin / bios_CD_J.bin' },
   { key: 'sega32x', name: 'Sega 32X', maker: 'Sega', core: 'picodrive', exts: ['.32x'], maxMB: 16, players: 2 },
   { key: 'segaSaturn', name: 'Sega Saturn', maker: 'Sega', core: 'yabause', exts: ['.cue', '.bin', '.iso', '.chd', '.ccd'], maxMB: 2048, players: 2, bios: 'optional', biosHint: 'saturn_bios.bin (ohne BIOS: eingebauter Ersatz)', experimental: 'Viele Saturn-Spiele laufen im Browser-Emulator (Yabause) nur eingeschränkt oder gar nicht.' },
   { key: 'atari2600', name: 'Atari 2600', maker: 'Atari', core: 'stella2014', exts: ['.a26', '.bin'], maxMB: 1, players: 2 },

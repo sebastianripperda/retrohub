@@ -1,5 +1,12 @@
 # Testbericht RetroHub
 
+## 9.5.0 – Sammlungen, Spielzeit, Ersatz-Emulatoren, Portal-Übersicht (24.12.2026)
+
+- **Backend-Test unter Linux:** 208 von 208 (neu: Sammlungen inklusive Kindersicht, Spielzeit-Grenze mit Takt, Zeitfenster und Sperre der Spieldaten, Verlängern per Eltern-Passwort und Eltern-Konto, Ersatz-Kerne, Portal-Übersicht). `npm run check` und ShellCheck ohne Befund.
+- **Update auf einem echten Proxmox-Host:** Die Ersatz-Kerne DeSmuME 2015 und ParaLLEl N64 werden aus der npm-Registry geladen und per SHA-256 geprüft; Selbsttest mit 34 Kernen grün.
+- **Emulatortest:** Drei N64-Spiele laufen mit ParaLLEl N64 in voller Bildrate, Eingaben und Spielstände funktionieren (die Vorschaubilder der Spielstände sind hier – anders als beim Standard-Kern – nicht schwarz). Standard-Kerne (DOS, GBA, C64, N64) unverändert lauffähig.
+- **Barrierefreiheit (axe-core):** alle Ansichten als Erwachsene und als Kind, 1366 und 390 px – 0 Verstöße, kein seitlicher Überlauf.
+
 ## 9.4.2 – DOS, Disketten, Barrierefreiheit (24.12.2026)
 
 - **MS-DOS:** Beim genaueren Hinsehen (Bildschirmfoto statt nur Bildrate) zeigte sich, dass DOS-Spiele auch in 9.4.1 nur das Startmenü von DOSBox Pure erreichten („No executable file found“): EmulatorJS entpackte das Archiv. Seit 9.4.2 bindet DOSBox Pure das Archiv selbst ein; Spiele starten, Spielstände (Speichern und Laden) funktionieren. Ein älteres DOS-Spiel aus 1994 lässt DOSBox Pure in dieser Version abstürzen („memory access out of bounds“) – unabhängig von Packweise und Spielstand-Option.

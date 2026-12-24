@@ -354,6 +354,54 @@ async function portalTests() {
       check('Mehrere Disks: Korrektur für das Disk-Menü hinterlegt', ejs.patches.some((pt) => pt.file === 'src/emulator.js' && pt.find.includes('allSettings[option]'))); }
     { const host = fs.readFileSync(path.join(__dirname, '..', 'emu', 'host.js'), 'utf8');
       check('DOS: Spielstände per Kern-Option eingeschaltet', /dosbox_pure_savestate: 'on'/.test(host)); }
+    // ---------- 9.5: Sammlungen, Spielzeit, Ersatz-Kerne, Portal-Übersicht ----------
+    await req('PATCH', '/api/admin/library/' + gid, { rating: 0 }, A);
+    r = await req('POST', '/api/admin/collections', { name: 'Auf Deutsch' }, A); const coll = r.body.collection; check('Sammlung anlegen', r.status === 200 && coll && coll.name === 'Auf Deutsch');
+    r = await req('POST', '/api/admin/collections', { name: 'auf deutsch' }, A); check('Gleichnamige Sammlung abgelehnt', r.status === 409);
+    r = await req('POST', '/api/admin/collections', { name: 'Fremd' }, J); check('Sammlungen nur durch Admins', r.status === 403);
+    r = await req('POST', '/api/admin/collections', { name: 'Leer' }, A); const leer = r.body.collection;
+    r = await req('PATCH', '/api/admin/library/' + gid, { collections: [coll.id, 'gibt-es-nicht'] }, A); check('Spiel einer Sammlung zuordnen, Unbekanntes ignoriert', r.status === 200 && JSON.stringify(r.body.game.collections) === JSON.stringify([coll.id]));
+    r = await req('GET', '/api/collections', null, J); check('Erwachsene sehen alle Sammlungen', r.body.collections.some((c) => c.id === coll.id && c.games.includes(gid)) && r.body.collections.some((c) => c.id === leer.id));
+    r = await req('GET', '/api/collections', null, M); check('Kinder sehen nur Sammlungen mit freigegebenen Spielen', r.body.collections.some((c) => c.id === coll.id) && !r.body.collections.some((c) => c.id === leer.id));
+    r = await req('PATCH', '/api/admin/collections/' + leer.id, { name: 'Weihnachten' }, A); check('Sammlung umbenennen', r.status === 200 && r.body.collection.name === 'Weihnachten');
+    await req('DELETE', '/api/admin/collections/' + coll.id, null, A); r = await req('GET', '/api/library', null, A);
+    check('Gelöschte Sammlung verschwindet aus den Spielen', r.body.games.find((g) => g.id === gid).collections.length === 0);
+    // Spielzeit
+    { const kidRow = (await req('GET', '/api/children', null, A)).body.children.find((x) => x.name === 'mia');
+      r = await req('PATCH', '/api/children/' + kidRow.id, { limitMin: 30 }, A); check('Spielzeit-Grenze setzen', r.status === 200 && r.body.child.limitMin === 30);
+      r = await req('PATCH', '/api/children/' + kidRow.id, { limitMin: 25 }, A); check('Ungültige Spielzeit abgelehnt', r.status === 400);
+      r = await req('PATCH', '/api/children/' + kidRow.id, { windowFrom: '19:00', windowTo: '08:00' }, A); check('Zeitfenster mit Ende vor Beginn abgelehnt', r.status === 400);
+      r = await req('PATCH', '/api/children/' + kidRow.id, { limitMin: 60 }, J); check('Fremde Eltern können Spielzeit nicht ändern', r.status === 404);
+      r = await req('GET', '/api/me/playtime', null, M); check('Kind sieht Grenze und Restzeit', r.body.playtime.limitMin >= 30 && r.body.playtime.remainingMin !== null && r.body.playtime.allowed === true);
+      const u0 = r.body.playtime.usedMin;
+      await req('POST', '/api/me/playtime/tick', { game: 'g' + gid }, M); r = await req('POST', '/api/me/playtime/tick', { game: 'g' + gid }, M);
+      check('Spielzeit-Takt zählt höchstens einmal pro Minute', r.body.playtime.usedMin === u0 + 1, r.body.playtime.usedMin);
+      r = await req('GET', '/api/portal/summary', null, M); check('Takt merkt das Spiel als zuletzt gespielt', r.body.lastPlayed[0] && r.body.lastPlayed[0].id === gid && r.body.playingNow >= 1);
+      r = await req('GET', '/api/me/playtime', null, J); check('Erwachsene ohne Grenze', r.body.playtime.limitMin === null && r.body.playtime.allowed === true);
+      r = await req('POST', '/api/me/playtime/extend', { password: 'falsch' }, M); check('Verlängern mit falschem Eltern-Passwort abgelehnt', r.status === 403);
+      r = await req('POST', '/api/me/playtime/extend', { password: 'sehrgeheim1' }, M); check('Verlängern mit Eltern-Passwort am Gerät (+15)', r.status === 200 && r.body.playtime.bonusMin === 15);
+      r = await req('POST', '/api/children/' + kidRow.id + '/playtime', { minutes: 15 }, A); check('Eltern verlängern im eigenen Konto', r.status === 200 && r.body.playtime.bonusMin === 30);
+      r = await req('POST', '/api/children/' + kidRow.id + '/playtime', { minutes: 15 }, J); check('Fremde können nicht verlängern', r.status === 404);
+      const nowMin = (() => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; }); return Number(o.hour) * 60 + Number(o.minute); })();
+      const win = nowMin < 600 ? { windowFrom: '12:00', windowTo: '13:00' } : { windowFrom: '00:00', windowTo: '01:00' };
+      r = await req('PATCH', '/api/children/' + kidRow.id, win, A); check('Zeitfenster setzen', r.status === 200 && r.body.child.windowFrom === win.windowFrom);
+      r = await raw('GET', '/api/library/' + gid + '/data', null, M); let er = {}; try { er = JSON.parse(r.buf.toString()); } catch (e) { er = {}; }
+      check('Außerhalb des Zeitfensters keine Spieldaten für das Kind', r.status === 403 && /nur von/.test(er.error || ''), er.error);
+      r = await req('GET', '/api/me/playtime', null, M); check('Status meldet Zeitfenster', r.body.playtime.allowed === false && r.body.playtime.reason === 'window');
+      r = await req('PATCH', '/api/children/' + kidRow.id, { windowFrom: '', windowTo: '', limitMin: 0 }, A); check('Grenzen wieder entfernen', r.status === 200 && r.body.child.windowFrom === null && r.body.child.limitMin === 0);
+      r = await raw('GET', '/api/library/' + gid + '/data', null, M); check('Danach wieder Spieldaten', r.status === 200); }
+    // Ersatz-Kerne
+    r = await req('GET', '/api/systems', null, J);
+    { const sy = (k) => r.body.systems.find((s) => s.key === k);
+      check('Ersatz-Kerne: NDS, N64, Sega', sy('nds').altCore === 'desmume2015' && sy('n64').altCore === 'parallel_n64' && sy('segaMD').altCore === 'picodrive' && sy('nes').altCore === null && sy('nds').altReady === false); }
+    { const em = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'games', 'sources.json'), 'utf8')).emulators;
+      check('Ersatz-Kerne mit Prüfsumme hinterlegt', ['desmume2015', 'parallel_n64', 'picodrive'].every((c) => em.some((e) => e.core === c && /^[0-9a-f]{64}$/.test(e.sha256)))); }
+    // Portal-Übersicht
+    await req('POST', '/api/me/progress', { game: 'g' + gid, seconds: 5 }, J);
+    r = await req('GET', '/api/portal/summary', null, J);
+    check('Portal-Übersicht: Version, Spiele, zuletzt gespielt', r.status === 200 && r.body.status === 'ok' && typeof r.body.games === 'number' && r.body.lastPlayed[0] && r.body.lastPlayed[0].id === gid && r.body.lastPlayed[0].play === '/#play/' + gid && r.body.playtimeToday === null, JSON.stringify(r.body.lastPlayed));
+    r = await req('GET', '/api/portal/summary'); check('Portal-Übersicht nur angemeldet', r.status === 401);
+    r = await req('GET', '/api/portal/summary', null, M); check('Portal-Übersicht für Kinder mit Spielzeit', r.status === 200 && r.body.playtimeToday && typeof r.body.playtimeToday.allowed === 'boolean');
     // Admin
     r = await req('GET', '/api/admin/system', null, A); check('Admin: Systemstatus', r.body.users === 3 && typeof r.body.memory.rss === 'number');
     r = await req('GET', '/api/admin/backup', null, A); check('Admin: Backup-Download ohne Sitzungen', r.body.kind === 'server-backup' && Object.keys(r.body.data.sessions).length === 0 && Object.keys(r.body.data.users).length === 3);

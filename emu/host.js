@@ -81,6 +81,16 @@
       el.addEventListener('pointerdown', go, { once: true }); document.addEventListener('keydown', go, { once: true });
     }, 2500);
   }
+  // Läuft ein Spiel 20 Sekunden lang deutlich unter Normaltempo, der App Bescheid geben (Vorschlag: schneller Emulator)
+  function watchSpeed() {
+    var last = frameNum(), slow = 0;
+    var iv = setInterval(function () {
+      var em = window.EJS_emulator, n = frameNum(), fps = (n - last) / 5; last = n;
+      if (!em || em.paused || n < 0) { slow = 0; return; }
+      slow = fps > 0 && fps < 42 ? slow + 1 : 0;
+      if (slow >= 4) { clearInterval(iv); post({ rh: 'slow', fps: Math.round(fps) }); }
+    }, 5000);
+  }
   function boot(m) {
     if (booted) return; booted = true;
     if (!/^[a-z0-9_]+$/.test(String(m.core || ''))) { post({ rh: 'error', message: 'Kern unbekannt' }); return; }
@@ -112,6 +122,7 @@
       post({ rh: 'started', crossOriginIsolated: !!self.crossOriginIsolated });
       diskHint(m.core, m.fileName);
       ensureRunning();
+      watchSpeed();
     };
     msg('Lade Emulator …');
     var s = document.createElement('script'); s.src = '/_emu/ejs/loader.js';

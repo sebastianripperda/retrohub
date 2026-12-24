@@ -17,11 +17,13 @@
 | **Spiele hinzufügen** | Upload bis 2 GB, Download von einer URL oder Import aus einem NAS-Ordner; mehrere Dateien je Spiel (z. B. CUE + BIN) |
 | **Bibliothek** | Cover, Beschreibung, Jahr, Genre, Suche und Filter; mehrere Discs je Spiel mit Disc-Wechsel |
 | **Spielstände** | Auf dem Server, drei Speicherplätze, automatisches Speichern beim Beenden, „Weiterspielen“ auf jedem Gerät |
-| **Kinderprofile** | Altersfreigabe je Spiel; Kinder sehen nur Freigegebenes, Eltern stellen die Grenze ein |
+| **Kinderprofile** | Altersfreigabe je Spiel; Kinder sehen nur Freigegebenes. Eltern legen Spielzeit pro Tag und erlaubte Uhrzeiten fest – serverseitig durchgesetzt, Verlängern per Eltern-Passwort |
+| **Sammlungen und Filter** | Eigene Sammlungen (z. B. „Auf Deutsch“), automatisch „Für Kinder“, „Zu zweit“, je Genre, Favoriten, Zuletzt gespielt; Filter nach System, Genre, Freigabe, Spielern |
+| **Schwache Geräte** | Für Nintendo DS, Nintendo 64 und Sega-Systeme ein schnellerer Ersatz-Emulator, pro Gerät wählbar; RetroHub schlägt ihn vor, wenn ein Spiel ruckelt |
 | **Couch-Modus** | Ein Bildschirm zeigt das Spiel, bis zu vier Handys werden per QR-Code zu Controllern |
 | **Netplay** | Gemeinsam spielen, jede Person am eigenen Gerät – über einen eigenen Server im Heimnetz *(experimentell)* |
 | **Gemeinsam** | Konten, Freunde, Chat, Mitteilungen, Turniere |
-| **Single Sign-on** | Optional Anmeldung über einen vorgeschalteten Proxy (`Remote-User`), z. B. ein Heimnetz-Portal – nur von einer festgelegten Proxy-IP |
+| **Single Sign-on** | Optional Anmeldung über einen vorgeschalteten Proxy (`Remote-User`), z. B. ein Heimnetz-Portal – nur von einer festgelegten Proxy-IP. Für eine Portal-Kachel liefert `/api/portal/summary` Status und zuletzt gespielte Spiele |
 | **Betrieb** | Installer mit Trockenlauf, Update ohne Datenverlust, tägliche Sicherung, vollständige Sicherung mit Spieldateien, Installation ohne Internet |
 
 <p align="center">

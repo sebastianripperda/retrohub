@@ -9,6 +9,7 @@
 // --games:   Spiel-IDs (Zahl aus der Adresse); ohne Angabe alle spielbereiten Spiele der Bibliothek.
 // --wait:    zusätzliche Wartezeit nach dem Start (Disketten-Systeme wie C64/Amiga laden 20–40 s).
 // --snap:    Ordner für ein Bildschirmfoto des Browserfensters je Spiel (zeigt, was man wirklich sieht).
+// --core:    fast = schnellen Ersatz-Emulator wählen (NDS, N64, Sega), std = Standard.
 // --eval:    JavaScript-Ausdruck, der nach dem Start im Emulator-Rahmen ausgewertet wird (Fehlersuche).
 // --chrome:  Pfad zu Chrome/Chromium, falls nicht automatisch gefunden. --headful: sichtbares Fenster.
 // Selbstsignierte Zertifikate (lokale Zertifizierungsstelle von RetroHub) werden nur in diesem Testbrowser akzeptiert.
@@ -93,6 +94,7 @@ async function testGame(page, gid) {
   listeners.push(onEvt);
   try {
     res.step = 'öffnen'; await send('Page.navigate', { url: APP + '/' }, page); await sleep(3500);
+    if (arg('core')) await evalIn(page, `localStorage.setItem('rh.core.${gid}', JSON.stringify(${JSON.stringify(arg('core') === 'fast' ? 'fast' : 'std')})); true`);
     // Start wie ein Mensch: echter Mausklick auf eine „Spielen“-Schaltfläche (Nutzergeste in der App)
     await evalIn(page, `(() => { const b = document.createElement('button'); b.dataset.play = 'g${gid}'; b.id = 'rh-emutest-start'; b.textContent = 'Start'; b.style.cssText = 'position:fixed;left:0;top:0;width:120px;height:60px;z-index:2147483647'; document.body.appendChild(b); return true; })()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 50, y: 30, button: 'left', clickCount: 1 }, page);
@@ -110,6 +112,7 @@ async function testGame(page, gid) {
     }
     if (!st || !st.started) { res.result = 'startet nicht' + (st && st.text ? ': ' + st.text : ''); return res; }
     res.startSeconds = +((Date.now() - t0) / 1000).toFixed(1); res.crossOriginIsolated = st.coi;
+    res.core = await evalIn(frame, 'window.EJS_core').catch(() => null);
     // Läuft das Spiel ohne weiteres Antippen? (Nutzer starten über „Spiel starten“; kein zweiter Klick nötig)
     { const a = (await evalIn(frame, STATUS)).frame; await sleep(2500); res.runsWithoutTap = (await evalIn(frame, STATUS)).frame > a; }
     if (!res.runsWithoutTap) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 640, y: 420, button: 'left', clickCount: 1 }, page);
@@ -149,7 +152,7 @@ async function testGame(page, gid) {
     const r = await testGame(tab.page, gid); results.push(r);
     await send('Target.closeTarget', { targetId: tab.targetId }).catch(() => {}); await sleep(1000);
     const sv = r.saveState ? (r.saveState.bytes ? Math.round(r.saveState.bytes / 1024) + ' KB' : 'nicht möglich') : '-';
-    console.log([String(r.id).padStart(4), (r.title || '').slice(0, 34).padEnd(34), r.result, r.fps !== undefined ? r.fps + ' fps' : '', r.screen ? r.screen.size + ', ' + r.screen.colors + ' Farben' : '',
+    console.log([String(r.id).padStart(4), (r.title || '').slice(0, 34).padEnd(34), r.result, r.core ? 'Kern ' + r.core : '', r.fps !== undefined ? r.fps + ' fps' : '', r.screen ? r.screen.size + ', ' + r.screen.colors + ' Farben' : '',
       r.inputChange !== undefined ? 'Eingabe Δ' + r.inputChange : '', r.runsWithoutTap === false ? 'braucht Antippen' : '', 'Spielstand ' + sv].filter(Boolean).join(' | '));
     if (!/^läuft/.test(r.result || '') && r.errors.length) console.log('     Konsole:', r.errors.join(' ‖ '));
     if (r.evalResult !== undefined) console.log('     eval:', JSON.stringify(r.evalResult).slice(0, 3000));

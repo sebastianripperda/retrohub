@@ -42,7 +42,7 @@ jobs:
           if [ -f "docs/releases/${TAG}.md" ]; then cp "docs/releases/${TAG}.md" dist/RELEASE_NOTES.md; fi
           test -s dist/RELEASE_NOTES.md
       - name: GitHub-Release anlegen
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}

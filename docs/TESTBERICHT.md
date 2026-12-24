@@ -1,5 +1,19 @@
 # Testbericht RetroHub
 
+## 9.4.1 – Emulatortest aller Systeme im Browser (24.12.2026)
+
+Getestet mit `scripts/emutest.mjs` gegen eine produktive Installation auf Proxmox VE 9.1 (HTTPS, Cross-Origin-Isolation aktiv), Chrome mit Grafikkarte. Jedes Spiel wird wie in der App gestartet; geprüft werden Start, Bildrate, Bild, Eingaben sowie Speichern und Laden eines Spielstands. Für Systeme ohne eigenes Spiel wurden frei verfügbare Homebrew-Programme verwendet und danach wieder entfernt.
+
+| Ergebnis | Systeme |
+|---|---|
+| Läuft mit voller Bildrate, Eingaben und Spielstände funktionieren | NES, Game Boy/Color, Game Boy Advance, Nintendo 64, Nintendo DS, Virtual Boy, SNES, PlayStation, PSP, Master System, Mega Drive, Game Gear, 32X, Saturn, Atari 2600, 5200, 7800, PC Engine, Neo Geo Pocket, WonderSwan, Arcade (FinalBurn Neo, MAME 2003+), Amiga, C64, C128, PET, Plus/4, VIC-20 |
+| Läuft, ohne Spielstände (Kern unterstützt sie nicht) | MS-DOS (70 Bilder/s), Atari Jaguar |
+| Nicht spielbereit ohne BIOS-Datei (richtig gesperrt) | Mega-CD, Lynx, ColecoVision, 3DO, PC-FX |
+
+- **Gefunden und behoben:** MS-DOS startete nicht („Error downloading core“, fehlende Legacy-Kernvariante). Seit 9.4.1 behoben; Clonk-Klassiker und weitere DOS-Spiele starten.
+- **Abschlusslauf nach dem Update:** 41 von 41 Spielen einer gemischten Bibliothek (Game Boy, GBA, N64, NES, C64, MS-DOS, Atari 2600) laufen.
+- **Hinweise:** Disketten-Spiele (C64, Amiga) brauchen 20–40 s zum Laden wie am Original. Die Emulation läuft erst nach einem Klick oder Tippen ins Spiel (Audio-Freigabe des Browsers). Leistung auf Handys und mit BIOS-pflichtigen Systemen wurde nicht gemessen.
+
 ## 9.4.0 – echter Proxmox-Host (20.12.2026)
 
 Seit 9.2.0 läuft RetroHub produktiv auf einem echten Proxmox-VE-Host. 9.2.0, 9.3.0 und 9.4.0 wurden dort jeweils mit dem Release-Archiv per `./install.sh --update` eingespielt.

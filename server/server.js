@@ -1,5 +1,5 @@
 'use strict';
-/* RetroHub-Server 9.4.0 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
+/* RetroHub-Server 9.4.1 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
    Lauscht nur auf 127.0.0.1; nginx stellt /api und /ws nach außen bereit. */
 const http = require('http');
 const crypto = require('crypto');
@@ -11,7 +11,7 @@ const { Store } = require('./lib/store');
 const wslib = require('./lib/ws');
 
 const ROOT = path.join(__dirname, '..');
-const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.4.0'; } })();
+const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.4.1'; } })();
 const DATA = process.env.RETROHUB_DATA || '/var/lib/retrohub';
 const PORT = Number(process.env.RETROHUB_PORT || 3000);
 const BIND = process.env.RETROHUB_BIND || '127.0.0.1';
@@ -363,7 +363,7 @@ function biosMeta(k) { try { return JSON.parse(fs.readFileSync(path.join(BIOS_DI
 function sysView(s, ic) {
   ic = ic || installedCores(); const bm = biosMeta(s.key);
   const coreOk = ic.ui && ic.cores.has(s.core);
-  return { key: s.key, name: s.name, maker: s.maker, core: s.core, exts: s.exts, maxMB: s.maxMB, players: s.players, bios: s.bios || null, biosHint: s.biosHint || null, biosInstalled: !!bm, biosFile: bm ? bm.filename : null, threads: !!s.threads, archiveIsGame: !!s.archiveIsGame, coreInstalled: coreOk, ready: coreOk && (s.bios !== 'required' || !!bm) };
+  return { key: s.key, name: s.name, maker: s.maker, core: s.core, exts: s.exts, maxMB: s.maxMB, players: s.players, bios: s.bios || null, biosHint: s.biosHint || null, biosInstalled: !!bm, biosFile: bm ? bm.filename : null, threads: !!s.threads, noStates: !!s.noStates, experimental: s.experimental || null, archiveIsGame: !!s.archiveIsGame, coreInstalled: coreOk, ready: coreOk && (s.bios !== 'required' || !!bm) };
 }
 function lib() { if (!D().library) D().library = {}; return D().library; }
 // Altersfreigabe: Kinder sehen nur eingestufte Spiele bis zu ihrer Freigabegrenze (nicht eingestufte bleiben verborgen)

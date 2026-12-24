@@ -193,6 +193,11 @@ async function portalTests() {
     r = await req('POST', '/api/chat/dm:' + jid, { text: 'x' }, M); check('Direktnachricht nur unter Freunden', r.status === 403);
     // ---------- Spielebibliothek (9.0) ----------
     r = await req('GET', '/api/systems', null, J); check('35 Systeme gelistet, ohne Kerne nicht spielbereit', r.body.systems.length === 35 && r.body.systems.every((s) => !s.ready), r.body.systems.length + ' Systeme');
+    { const sy = (k) => r.body.systems.find((s) => s.key === k);
+      check('Systeme ohne Spielstände gekennzeichnet (DOS, Jaguar), andere nicht', sy('dos').noStates === true && sy('jaguar').noStates === true && sy('nes').noStates === false);
+      check('Saturn als experimentell gekennzeichnet', typeof sy('segaSaturn').experimental === 'string' && sy('nes').experimental === null); }
+    { const src = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'games', 'sources.json'), 'utf8')).emulators.find((e) => e.id === 'core-dosbox_pure');
+      check('DOS-Kern: Korrektur für WebGL2-Variante hinterlegt', !!(src.patches || []).find((pt) => pt.file === 'cores/reports/dosbox_pure.json' && pt.replace.includes('"defaultWebGL2": true'))); }
     check('BIOS-Pflicht korrekt markiert (Mega-CD, Lynx, PC-FX, ColecoVision, 3DO)', r.body.systems.filter((s) => s.bios === 'required').map((s) => s.key).sort().join() === '3do,coleco,lynx,pcfx,segaCD');
     r = await req('GET', '/api/library', null, J); check('Bibliothek startet leer (keine vorinstallierten Spiele)', r.body.games.length === 0);
     const up = (q, buf, ck) => raw('POST', '/api/admin/library/upload?' + new URLSearchParams(Object.assign({ rights: '1' }, q)), buf, ck || A);

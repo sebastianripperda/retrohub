@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## 9.4.1
+
+### Behoben
+- **MS-DOS startete nicht:** EmulatorJS 4.2.3 forderte für DOSBox Pure eine „Legacy“-Kernvariante an, die das npm-Paket nicht enthält („Error downloading core“). Eine Paket-Korrektur stellt den Kern auf die vorhandene WebGL2-Variante; sie wird bei Installation und Update angewendet.
+- **Systeme ohne Spielstände (MS-DOS, Atari Jaguar):** Beim Beenden erschien „Speichern fehlgeschlagen“, weil diese Kerne keine Spielstände anlegen können. RetroHub speichert dort nicht mehr automatisch, blendet die Speicherplätze aus und erklärt das im Spieldialog.
+
+### Neu
+- **Sega Saturn** ist als experimentell gekennzeichnet (bekannte Einschränkungen des Kerns Yabause im Browser).
+- **`scripts/emutest.mjs`:** Emulatortest im echten Browser (Chrome/Chromium, ohne Zusatzpakete). Startet jedes Spiel wie die App und prüft Start, Bildrate, Bild, Eingaben und Spielstände – für Tests nach Updates.
+
+
 ## 9.4.0
 
 ### Neu

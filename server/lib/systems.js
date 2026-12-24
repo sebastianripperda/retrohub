@@ -1,7 +1,8 @@
 'use strict';
 /* RetroHub 9 – unterstützte Systeme (EmulatorJS 4.2.3). key = EmulatorJS-Systemname.
    bios: 'required' | 'optional' | null; biosHint = übliche Dateinamen laut libretro-Dokumentation des Kerns.
-   check: optionale Dateikopf-Prüfung für eindeutige Formate (nur wenn die Endung dazu passt). */
+   check: optionale Dateikopf-Prüfung für eindeutige Formate (nur wenn die Endung dazu passt).
+   noStates: Kern kann keine Spielstände speichern (im Emulatortest 9.4.1 geprüft); experimental: bekannte Einschränkungen. */
 const MB = 1048576;
 const hex = (b, o, h) => b.length >= o + h.length / 2 && b.slice(o, o + h.length / 2).toString('hex') === h;
 const asc = (b, o, s) => b.length >= o + s.length && b.slice(o, o + s.length).toString('binary') === s;
@@ -20,12 +21,12 @@ const SYSTEMS = [
   { key: 'segaGG', name: 'Sega Game Gear', maker: 'Sega', core: 'genesis_plus_gx', exts: ['.gg'], maxMB: 8, players: 1 },
   { key: 'segaCD', name: 'Sega Mega-CD', maker: 'Sega', core: 'genesis_plus_gx', exts: ['.cue', '.bin', '.iso', '.chd'], maxMB: 1024, players: 2, bios: 'required', biosHint: 'bios_CD_E.bin / bios_CD_U.bin / bios_CD_J.bin' },
   { key: 'sega32x', name: 'Sega 32X', maker: 'Sega', core: 'picodrive', exts: ['.32x'], maxMB: 16, players: 2 },
-  { key: 'segaSaturn', name: 'Sega Saturn', maker: 'Sega', core: 'yabause', exts: ['.cue', '.bin', '.iso', '.chd', '.ccd'], maxMB: 2048, players: 2, bios: 'optional', biosHint: 'saturn_bios.bin (ohne BIOS: eingebauter Ersatz)' },
+  { key: 'segaSaturn', name: 'Sega Saturn', maker: 'Sega', core: 'yabause', exts: ['.cue', '.bin', '.iso', '.chd', '.ccd'], maxMB: 2048, players: 2, bios: 'optional', biosHint: 'saturn_bios.bin (ohne BIOS: eingebauter Ersatz)', experimental: 'Viele Saturn-Spiele laufen im Browser-Emulator (Yabause) nur eingeschränkt oder gar nicht.' },
   { key: 'atari2600', name: 'Atari 2600', maker: 'Atari', core: 'stella2014', exts: ['.a26', '.bin'], maxMB: 1, players: 2 },
   { key: 'atari5200', name: 'Atari 5200', maker: 'Atari', core: 'a5200', exts: ['.a52', '.bin'], maxMB: 1, players: 4, bios: 'optional', biosHint: '5200.rom' },
   { key: 'atari7800', name: 'Atari 7800', maker: 'Atari', core: 'prosystem', exts: ['.a78', '.bin'], maxMB: 1, players: 2, bios: 'optional', biosHint: '7800 BIOS (U).rom' },
   { key: 'lynx', name: 'Atari Lynx', maker: 'Atari', core: 'handy', exts: ['.lnx', '.o'], maxMB: 2, players: 1, bios: 'required', biosHint: 'lynxboot.img' },
-  { key: 'jaguar', name: 'Atari Jaguar', maker: 'Atari', core: 'virtualjaguar', exts: ['.j64', '.jag', '.rom'], maxMB: 16, players: 2 },
+  { key: 'jaguar', name: 'Atari Jaguar', maker: 'Atari', core: 'virtualjaguar', exts: ['.j64', '.jag', '.rom'], maxMB: 16, players: 2, noStates: true },
   { key: 'pce', name: 'PC Engine / TurboGrafx-16', maker: 'NEC', core: 'mednafen_pce', exts: ['.pce', '.cue', '.ccd', '.chd'], maxMB: 1024, players: 5, bios: 'optional', biosHint: 'syscard3.pce (nur für CD-Spiele)' },
   { key: 'pcfx', name: 'PC-FX', maker: 'NEC', core: 'mednafen_pcfx', exts: ['.cue', '.ccd', '.chd'], maxMB: 1024, players: 2, bios: 'required', biosHint: 'pcfx.rom' },
   { key: 'ngp', name: 'Neo Geo Pocket / Color', maker: 'SNK', core: 'mednafen_ngp', exts: ['.ngp', '.ngc'], maxMB: 4, players: 1 },
@@ -40,7 +41,7 @@ const SYSTEMS = [
   { key: 'pet', name: 'Commodore PET', maker: 'Commodore', core: 'vice_xpet', exts: ['.prg', '.d64', '.tap'], maxMB: 4, players: 1 },
   { key: 'plus4', name: 'Commodore Plus/4', maker: 'Commodore', core: 'vice_xplus4', exts: ['.prg', '.d64', '.tap'], maxMB: 4, players: 2 },
   { key: 'vic20', name: 'Commodore VIC-20', maker: 'Commodore', core: 'vice_xvic', exts: ['.prg', '.crt', '.d64', '.tap'], maxMB: 4, players: 2 },
-  { key: 'dos', name: 'MS-DOS', maker: 'PC', core: 'dosbox_pure', exts: ['.zip', '.dosz', '.exe', '.com', '.bat', '.iso', '.cue'], maxMB: 2048, players: 1, threads: true }
+  { key: 'dos', name: 'MS-DOS', maker: 'PC', core: 'dosbox_pure', exts: ['.zip', '.dosz', '.exe', '.com', '.bat', '.iso', '.cue'], maxMB: 2048, players: 1, threads: true, noStates: true }
 ];
 for (const s of SYSTEMS) {
   s.maxBytes = s.maxMB * MB;

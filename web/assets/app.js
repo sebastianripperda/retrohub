@@ -1,4 +1,4 @@
-/* RetroHub 9.4.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 9.4.1 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -714,8 +714,9 @@
       (g.discs ? '<p class="muted">Disc wechseln: im Emulator-Menü unter „Disks“.</p>' : '') +
       '<p class="muted">' + g.files.map(function (f) { return esc(f.name); }).join(', ') + '</p>' +
       (reason ? '<div class="notice"><strong>' + esc(reason) + ':</strong><span>' + (reason === 'BIOS fehlt' ? 'Für ' + esc(s.name) + ' wird eine BIOS-Datei benötigt (' + esc(s.biosHint || '') + ').' : 'Der Emulator für ' + esc(s.name) + ' ist noch nicht geladen.') + (admin ? ' Unter Administration nachholen.' : ' Ein Admin kann das nachholen.') + '</span></div>' : '') +
+      (s.experimental ? '<div class="notice exp"><strong>Experimentell:</strong><span>' + esc(s.experimental) + '</span></div>' : '') +
       (s.threads ? '<p class="muted">Dieses System braucht einen aktuellen Browser und ein leistungsfähiges Gerät.</p>' : '') +
-      '<p class="muted">Spielstände: 3 Speicherplätze plus automatisches Speichern beim Beenden. Netplay (experimentell) über das Globus-Symbol im Spiel.</p>' +
+      '<p class="muted">' + (s.noStates ? 'Spielstände: Dieses System kann keine Spielstände speichern. Speichert das Spiel selbst (z. B. auf Diskette), bleibt das erhalten, solange es läuft.' : 'Spielstände: 3 Speicherplätze plus automatisches Speichern beim Beenden.') + ' Netplay (experimentell) über das Globus-Symbol im Spiel.</p>' +
       '<div class="row"><button type="button" class="btn" data-play="' + esc(g.id) + '"' + (reason ? ' disabled' : '') + '>' + (reason ? 'Nicht spielbereit' : 'Spiel starten') + '</button>' +
       '<button type="button" class="btn secondary fav-inline" data-fav="' + esc(g.id) + '" aria-pressed="' + isFav(g.id) + '">' + (isFav(g.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten') + '</button></div></div>';
     $('#detail').showModal();
@@ -771,7 +772,7 @@
     var returnTo = $('#detail').open ? lastFocus : document.activeElement; closeDetail();
     var dlg = $('#player'); dlg.classList.add('ejs');
     $('#player-title').textContent = g.title + (opts.couch && state.couch ? ' · Couch-Code ' + state.couch.code : '');
-    $('#player-score').textContent = ''; $('#player-saves').hidden = false; $('#player-mute').hidden = true;
+    $('#player-score').textContent = ''; $('#player-saves').hidden = !!(SYS[g.system] || {}).noStates; $('#player-mute').hidden = true;
     $('#stage').innerHTML = ''; dlg.showModal();
     session = { id: id, start: Date.now(), returnTo: returnTo, couch: !!opts.couch, game: null };
     startEjs(g, $('#stage'), opts);
@@ -827,6 +828,7 @@
   function forwardPad(m) { var f = ejsFrame(); if (!f || !session || !session.couch || !session.game.started) return; f.contentWindow.postMessage({ rh: 'pad', slot: m.slot, button: m.button, value: m.value }, gameOrigin()); }
   function requestClose() {
     var sg = session && session.game;
+    if (sg && sg.ejs && sg.started && !sg.closing && (SYS[sg.system] || {}).noStates) { $('#player').close(); return; } // Kern ohne Spielstände: nichts zu speichern
     if (sg && sg.ejs && sg.started && !sg.closing) {
       sg.closing = true; toast('Spielstand wird gespeichert …');
       // Erst pausieren: ein laufender Emulator belegt sonst die CPU und bremst das Speichern stark aus.

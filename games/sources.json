@@ -788,6 +788,14 @@
      "from": "package/reports/dosbox_pure.json",
      "to": "cores/reports/dosbox_pure.json"
     }
+   ],
+   "patches": [
+    {
+     "title": "DOS: WebGL2-Kern verwenden (das Paket enthält keinen Legacy-Kern)",
+     "file": "cores/reports/dosbox_pure.json",
+     "find": "\"options\": { \"requireThreads\": true,",
+     "replace": "\"options\": { \"defaultWebGL2\": true, \"requireThreads\": true,"
+    }
    ]
   }
  ]

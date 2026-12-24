@@ -1,5 +1,22 @@
 # Änderungsprotokoll
 
+## 9.4.2
+
+### Behoben
+- **MS-DOS-Spiele starteten nicht richtig:** EmulatorJS entpackte das Spielarchiv und gab DOSBox Pure nur die erste Datei („No executable file found“). Das Archiv geht jetzt unverändert an DOSBox Pure, das es als Laufwerk C: einbindet.
+- **MS-DOS mit Spielständen:** DOSBox Pure legt jetzt Spielstände an – die drei Speicherplätze und das automatische Speichern beim Beenden gelten auch für DOS-Spiele. Nur der Atari Jaguar bleibt ohne Spielstände.
+
+### Neu
+- **Mehrere Disketten (C64, C128, VIC-20, Plus/4, PET, Amiga):** Disketten eines Spiels werden wie CDs zu einer Disk-Liste zusammengefasst; Wechsel im Emulator-Menü unter „Disks“.
+- **Spiele mit mehreren Disks oder CDs starteten nicht:** EmulatorJS 4.2.3 legte das Disk-Menü an, bevor seine Einstellungen existierten, und brach ab. Eine Paket-Korrektur behebt das (betrifft auch PlayStation-Spiele mit mehreren CDs).
+- **Ladehinweis** bei Disketten- und Kassetten-Spielen: wie am Original dauert das Laden bis zu 40 Sekunden.
+- **„Zum Starten tippen“:** Läuft ein Spiel nach dem Start nicht an (manche Browser geben Ton erst nach einer Berührung frei), erscheint ein Hinweis; eine Berührung startet es.
+- `scripts/emutest.mjs` startet Spiele wie ein Mensch über „Spiel starten“, meldet einfarbige Bilder und kann mit `--eval` Werte im Emulator auslesen.
+
+### Geprüft
+- Barrierefreiheit im Design „Statuslicht“ mit axe-core: 14 Ansichten, hell und dunkel, 1366 und 390 px – 0 Verstöße, kein seitlicher Überlauf.
+
+
 ## 9.4.1
 
 ### Behoben

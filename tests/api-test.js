@@ -194,7 +194,7 @@ async function portalTests() {
     // ---------- Spielebibliothek (9.0) ----------
     r = await req('GET', '/api/systems', null, J); check('35 Systeme gelistet, ohne Kerne nicht spielbereit', r.body.systems.length === 35 && r.body.systems.every((s) => !s.ready), r.body.systems.length + ' Systeme');
     { const sy = (k) => r.body.systems.find((s) => s.key === k);
-      check('Systeme ohne Spielstände gekennzeichnet (DOS, Jaguar), andere nicht', sy('dos').noStates === true && sy('jaguar').noStates === true && sy('nes').noStates === false);
+      check('Systeme ohne Spielstände gekennzeichnet (Jaguar), DOS und andere nicht', sy('jaguar').noStates === true && sy('dos').noStates === false && sy('nes').noStates === false);
       check('Saturn als experimentell gekennzeichnet', typeof sy('segaSaturn').experimental === 'string' && sy('nes').experimental === null); }
     { const src = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'games', 'sources.json'), 'utf8')).emulators.find((e) => e.id === 'core-dosbox_pure');
       check('DOS-Kern: Korrektur für WebGL2-Variante hinterlegt', !!(src.patches || []).find((pt) => pt.file === 'cores/reports/dosbox_pure.json' && pt.replace.includes('"defaultWebGL2": true'))); }
@@ -343,6 +343,17 @@ async function portalTests() {
     const mz = await raw('GET', '/api/library/' + pid + '/data', null, A); let mf = {}; try { mf = parseZip(mz.buf); } catch (e) { mf = {}; }
     const m3u = Object.keys(mf).find((n) => n.endsWith('.m3u'));
     check('Disc-Liste (.m3u) wird automatisch ins Archiv gelegt', m3u && mf[m3u].toString() === 'disc2.cue\nspiel.cue\n' && mf['disc2.bin'] && mf['spiel.bin'], m3u + ': ' + (m3u ? JSON.stringify(mf[m3u].toString()) : ''));
+    // Mehrere Disketten (C64): Disk-Liste wie bei CD-Systemen, Kassetten/Programme allein bleiben einzeln
+    r = await up({ system: 'c64', filename: 'abenteuer-2.d64', title: 'Diskettenspiel' }, crypto.randomBytes(174848)); const fd = r.body.game.id;
+    check('Eine Diskette: keine Disk-Liste', r.body.game.discs === null);
+    r = await up({ system: 'c64', filename: 'abenteuer-1.d64', game: String(fd) }, crypto.randomBytes(174848)); check('Zweite Diskette ergänzt: 2 Disketten', r.status === 200 && r.body.game.discs === 2, r.body.game && r.body.game.discs);
+    { const fz = await raw('GET', '/api/library/' + fd + '/data', null, A); let ff = {}; try { ff = parseZip(fz.buf); } catch (e) { ff = {}; } const fm = Object.keys(ff).find((n) => n.endsWith('.m3u'));
+      check('Disketten-Liste (.m3u) in natürlicher Reihenfolge', fm && ff[fm].toString() === 'abenteuer-1.d64\nabenteuer-2.d64\n', fm && JSON.stringify(ff[fm].toString())); }
+    { const ejs = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'games', 'sources.json'), 'utf8')).emulators.find((e) => e.id === 'emulatorjs');
+      check('DOS: Spielarchiv wird nicht entpackt (Korrektur hinterlegt)', ejs.patches.some((pt) => pt.file === 'src/emulator.js' && pt.replace.includes('"dos"')));
+      check('Mehrere Disks: Korrektur für das Disk-Menü hinterlegt', ejs.patches.some((pt) => pt.file === 'src/emulator.js' && pt.find.includes('allSettings[option]'))); }
+    { const host = fs.readFileSync(path.join(__dirname, '..', 'emu', 'host.js'), 'utf8');
+      check('DOS: Spielstände per Kern-Option eingeschaltet', /dosbox_pure_savestate: 'on'/.test(host)); }
     // Admin
     r = await req('GET', '/api/admin/system', null, A); check('Admin: Systemstatus', r.body.users === 3 && typeof r.body.memory.rss === 'number');
     r = await req('GET', '/api/admin/backup', null, A); check('Admin: Backup-Download ohne Sitzungen', r.body.kind === 'server-backup' && Object.keys(r.body.data.sessions).length === 0 && Object.keys(r.body.data.users).length === 3);

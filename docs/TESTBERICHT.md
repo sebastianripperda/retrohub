@@ -1,5 +1,14 @@
 # Testbericht RetroHub
 
+## 9.4.2 – DOS, Disketten, Barrierefreiheit (24.12.2026)
+
+- **MS-DOS:** Beim genaueren Hinsehen (Bildschirmfoto statt nur Bildrate) zeigte sich, dass DOS-Spiele auch in 9.4.1 nur das Startmenü von DOSBox Pure erreichten („No executable file found“): EmulatorJS entpackte das Archiv. Seit 9.4.2 bindet DOSBox Pure das Archiv selbst ein; Spiele starten, Spielstände (Speichern und Laden) funktionieren. Ein älteres DOS-Spiel aus 1994 lässt DOSBox Pure in dieser Version abstürzen („memory access out of bounds“) – unabhängig von Packweise und Spielstand-Option.
+- **Mehrere Disketten:** Ein C64-Spiel mit zwei Disketten startet über die Disk-Liste, beide Disketten werden erkannt. Dabei gefunden und behoben: EmulatorJS 4.2.3 brach bei jedem Spiel mit mehr als einer Disk oder CD ab.
+- **Start:** Nach einem echten Klick auf „Spiel starten“ laufen die Spiele ohne weiteres Antippen; für strengere Browser gibt es „Zum Starten tippen“.
+- **Barrierefreiheit (axe-core 4.10.2):** 14 Ansichten, hell und dunkel, 1366 und 390 px – 0 Verstöße, kein seitlicher Überlauf.
+- **Abschlusslauf:** 40 von 41 Spielen einer gemischten Bibliothek laufen (Ausnahme: das genannte DOS-Spiel). Bei Nintendo 64 ist das interne Bildschirmfoto des Kerns schwarz (bekannter Fehler in EmulatorJS); das Spielbild selbst ist einwandfrei, betroffen sind nur Vorschaubilder von Spielständen.
+- Backend-Test unter Linux: 178 von 178; `npm run check` und ShellCheck ohne Befund.
+
 ## 9.4.1 – Emulatortest aller Systeme im Browser (24.12.2026)
 
 Getestet mit `scripts/emutest.mjs` gegen eine produktive Installation auf Proxmox VE 9.1 (HTTPS, Cross-Origin-Isolation aktiv), Chrome mit Grafikkarte. Jedes Spiel wird wie in der App gestartet; geprüft werden Start, Bildrate, Bild, Eingaben sowie Speichern und Laden eines Spielstands. Für Systeme ohne eigenes Spiel wurden frei verfügbare Homebrew-Programme verwendet und danach wieder entfernt.

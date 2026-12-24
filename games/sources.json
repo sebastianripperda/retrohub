@@ -55,6 +55,18 @@
      "file": "src/emulator.js",
      "find": "this.netplay.init_frame = this.netplay.currentFrame;",
      "replace": "this.netplay.init_frame = parseInt(this.gameManager.getFrameNum()); /* RetroHub: absolut statt relativ */"
+    },
+    {
+     "title": "DOS: Spielarchiv unverändert an DOSBox Pure geben (nicht entpacken)",
+     "file": "src/emulator.js",
+     "find": "if ([\"arcade\", \"mame\"].includes(this.getCore(true))) {",
+     "replace": "if ([\"arcade\", \"mame\", \"dos\"].includes(this.getCore(true))) { /* RetroHub: DOSBox Pure bindet ZIP-Archive selbst als Laufwerk ein */"
+    },
+    {
+     "title": "Mehrere Disks: Disk-Menü vor den Einstellungen nicht abstürzen lassen",
+     "file": "src/emulator.js",
+     "find": "        this.allSettings[option] = value;",
+     "replace": "        (this.allSettings || (this.allSettings = {}))[option] = value; // RetroHub: Disk-Menü entsteht vor dem Einstellungsmenü"
     }
    ]
   },

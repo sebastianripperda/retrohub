@@ -1,5 +1,5 @@
 'use strict';
-/* RetroHub-Server 9.4.1 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
+/* RetroHub-Server 9.4.2 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
    Lauscht nur auf 127.0.0.1; nginx stellt /api und /ws nach außen bereit. */
 const http = require('http');
 const crypto = require('crypto');
@@ -11,7 +11,7 @@ const { Store } = require('./lib/store');
 const wslib = require('./lib/ws');
 
 const ROOT = path.join(__dirname, '..');
-const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.4.1'; } })();
+const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '9.4.2'; } })();
 const DATA = process.env.RETROHUB_DATA || '/var/lib/retrohub';
 const PORT = Number(process.env.RETROHUB_PORT || 3000);
 const BIND = process.env.RETROHUB_BIND || '127.0.0.1';
@@ -372,8 +372,11 @@ function visibleGame(u, id) { const g = findGame(id); if (!canSee(u, g)) fail(40
 const COVER_DIR = () => path.join(LIB_DIR, 'covers');
 const DISC_EXT = ['.cue', '.ccd', '.chd', '.pbp', '.iso', '.cso'];
 const MULTIDISC = ['psx', 'segaCD', 'segaSaturn', 'pce', 'pcfx', '3do'];
+const MULTIFLOPPY = { c64: ['.d64', '.g64', '.t64', '.tap'], c128: ['.d64', '.d71', '.d81'], vic20: ['.d64', '.tap'], plus4: ['.d64', '.tap'], pet: ['.d64', '.tap'], amiga: ['.adf', '.adz', '.dms', '.ipf'] };
 function discFiles(g) {
-  if (!MULTIDISC.includes(g.system) || g.files.some((f) => extOf(f.name) === '.m3u')) return [];
+  if (g.files.some((f) => extOf(f.name) === '.m3u')) return [];
+  if (MULTIFLOPPY[g.system]) { const fl = g.files.filter((f) => MULTIFLOPPY[g.system].includes(extOf(f.name))); return fl.length > 1 ? fl.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true })) : []; }
+  if (!MULTIDISC.includes(g.system)) return [];
   let d = g.files.filter((f) => ['.cue', '.ccd', '.chd', '.pbp'].includes(extOf(f.name)));
   if (!d.length) d = g.files.filter((f) => ['.iso', '.cso'].includes(extOf(f.name)));
   return d.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));

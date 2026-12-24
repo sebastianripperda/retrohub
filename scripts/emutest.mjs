@@ -8,6 +8,8 @@
 //            Am besten ein eigenes Testkonto verwenden: der Test legt automatische Spielstände an.
 // --games:   Spiel-IDs (Zahl aus der Adresse); ohne Angabe alle spielbereiten Spiele der Bibliothek.
 // --wait:    zusätzliche Wartezeit nach dem Start (Disketten-Systeme wie C64/Amiga laden 20–40 s).
+// --snap:    Ordner für ein Bildschirmfoto des Browserfensters je Spiel (zeigt, was man wirklich sieht).
+// --eval:    JavaScript-Ausdruck, der nach dem Start im Emulator-Rahmen ausgewertet wird (Fehlersuche).
 // --chrome:  Pfad zu Chrome/Chromium, falls nicht automatisch gefunden. --headful: sichtbares Fenster.
 // Selbstsignierte Zertifikate (lokale Zertifizierungsstelle von RetroHub) werden nur in diesem Testbrowser akzeptiert.
 import { spawn } from 'node:child_process';
@@ -85,12 +87,17 @@ async function testGame(page, gid) {
   const res = { id: gid, errors: [] }; let frame = null;
   const onEvt = (m) => {
     if (m.method === 'Runtime.executionContextCreated' && /:(8443|8080)$/.test(m.params.context.origin) && m.params.context.auxData && m.params.context.auxData.isDefault) frame = { session: m.sessionId, contextId: m.params.context.id };
-    if (m.method === 'Runtime.exceptionThrown' && res.errors.length < 5) res.errors.push(String(m.params.exceptionDetails.exception && m.params.exceptionDetails.exception.description || m.params.exceptionDetails.text).split('\n')[0].slice(0, 160));
+    if (m.method === 'Runtime.consoleAPICalled' && (m.params.type === 'error' || m.params.type === 'warning') && res.errors.length < 8) res.errors.push(m.params.args.map((a) => a.value !== undefined ? a.value : (a.description || '')).join(' ').split('\n')[0].slice(0, 200));
+    if (m.method === 'Runtime.exceptionThrown' && res.errors.length < 8) res.errors.push(String(m.params.exceptionDetails.exception && m.params.exceptionDetails.exception.description || m.params.exceptionDetails.text).split('\n')[0].slice(0, 160));
   };
   listeners.push(onEvt);
   try {
     res.step = 'öffnen'; await send('Page.navigate', { url: APP + '/' }, page); await sleep(3500);
-    res.title = await evalIn(page, `(() => { const b = document.createElement('button'); b.dataset.play = 'g${gid}'; b.hidden = true; document.body.appendChild(b); b.click(); return document.querySelector('#player').open ? document.querySelector('#player-title').textContent : ''; })()`);
+    // Start wie ein Mensch: echter Mausklick auf eine „Spielen“-Schaltfläche (Nutzergeste in der App)
+    await evalIn(page, `(() => { const b = document.createElement('button'); b.dataset.play = 'g${gid}'; b.id = 'rh-emutest-start'; b.textContent = 'Start'; b.style.cssText = 'position:fixed;left:0;top:0;width:120px;height:60px;z-index:2147483647'; document.body.appendChild(b); return true; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 50, y: 30, button: 'left', clickCount: 1 }, page);
+    await sleep(500);
+    res.title = await evalIn(page, `(() => { const b = document.getElementById('rh-emutest-start'); if (b) b.remove(); return document.querySelector('#player').open ? document.querySelector('#player-title').textContent : ''; })()`);
     if (!res.title) { res.result = 'nicht spielbereit'; return res; }
     await sleep(1500); await evalIn(page, `(() => { const n = document.querySelector('#ejs-new'); if (n) n.click(); return !!n; })()`);
     res.step = 'start'; const t0 = Date.now(); let st = null;
@@ -103,20 +110,23 @@ async function testGame(page, gid) {
     }
     if (!st || !st.started) { res.result = 'startet nicht' + (st && st.text ? ': ' + st.text : ''); return res; }
     res.startSeconds = +((Date.now() - t0) / 1000).toFixed(1); res.crossOriginIsolated = st.coi;
-    // echte Nutzergeste ins Spielfeld: erst danach läuft die Emulation (Audio-Freigabe)
-    for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 640, y: 420, button: 'left', clickCount: 1 }, page);
+    // Läuft das Spiel ohne weiteres Antippen? (Nutzer starten über „Spiel starten“; kein zweiter Klick nötig)
+    { const a = (await evalIn(frame, STATUS)).frame; await sleep(2500); res.runsWithoutTap = (await evalIn(frame, STATUS)).frame > a; }
+    if (!res.runsWithoutTap) for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: 640, y: 420, button: 'left', clickCount: 1 }, page);
     await sleep(2000 + WAIT);
+    if (arg('eval')) res.evalResult = await evalIn(frame, arg('eval')).catch((e) => 'Fehler: ' + e.message);
     res.step = 'bildrate'; const f1 = (await evalIn(frame, STATUS)).frame, tf = Date.now(); await sleep(6000);
     res.fps = +(((await evalIn(frame, STATUS)).frame - f1) / ((Date.now() - tf) / 1000)).toFixed(1);
     res.step = 'bild'; const s1 = await evalIn(frame, SHOT); await sleep(2500); const s2 = await evalIn(frame, SHOT);
     res.screen = s1 ? { size: s1.w + 'x' + s1.h, colors: s1.colors, motion: diff(s1, s2) } : null;
+    if (arg('snap')) { const shot = await send('Page.captureScreenshot', { format: 'png' }, page); fs.mkdirSync(arg('snap'), { recursive: true }); fs.writeFileSync(path.join(arg('snap'), gid + '.png'), Buffer.from(shot.data, 'base64')); }
     res.step = 'eingabe'; // Start, A, B (RetroArch-Joypad: 3 = Start, 8 = A, 0 = B)
     for (const b of [3, 8, 0, 8, 3, 8]) { await evalIn(frame, `window.EJS_emulator.gameManager.simulateInput(0, ${b}, 1)`); await sleep(150); await evalIn(frame, `window.EJS_emulator.gameManager.simulateInput(0, ${b}, 0)`); await sleep(900); }
     res.inputChange = diff(s2, await evalIn(frame, SHOT));
     res.step = 'spielstand';
     res.saveState = await evalIn(frame, `(async () => { const gm = window.EJS_emulator.gameManager; const s = gm.getState(); gm.loadState(s); await new Promise((r) => setTimeout(r, 1500)); return { bytes: s.length }; })()`).catch((e) => ({ error: e.message }));
     const f3 = (await evalIn(frame, STATUS)).frame; await sleep(1500); res.runsAfterLoad = (await evalIn(frame, STATUS)).frame > f3;
-    res.step = 'fertig'; res.result = 'läuft'; return res;
+    res.step = 'fertig'; res.result = res.screen && res.screen.colors <= 2 ? 'läuft, Bild einfarbig – bitte ansehen' : 'läuft'; return res;
   } catch (e) { res.result = 'Fehler bei „' + res.step + '“: ' + e.message; return res; }
   finally { listeners.splice(listeners.indexOf(onEvt), 1); }
 }
@@ -140,9 +150,11 @@ async function testGame(page, gid) {
     await send('Target.closeTarget', { targetId: tab.targetId }).catch(() => {}); await sleep(1000);
     const sv = r.saveState ? (r.saveState.bytes ? Math.round(r.saveState.bytes / 1024) + ' KB' : 'nicht möglich') : '-';
     console.log([String(r.id).padStart(4), (r.title || '').slice(0, 34).padEnd(34), r.result, r.fps !== undefined ? r.fps + ' fps' : '', r.screen ? r.screen.size + ', ' + r.screen.colors + ' Farben' : '',
-      r.inputChange !== undefined ? 'Eingabe Δ' + r.inputChange : '', 'Spielstand ' + sv].filter(Boolean).join(' | '));
+      r.inputChange !== undefined ? 'Eingabe Δ' + r.inputChange : '', r.runsWithoutTap === false ? 'braucht Antippen' : '', 'Spielstand ' + sv].filter(Boolean).join(' | '));
+    if (!/^läuft/.test(r.result || '') && r.errors.length) console.log('     Konsole:', r.errors.join(' ‖ '));
+    if (r.evalResult !== undefined) console.log('     eval:', JSON.stringify(r.evalResult).slice(0, 3000));
     fs.writeFileSync(OUT, JSON.stringify(results, null, 1));
   }
-  console.log('\n' + results.filter((r) => r.result === 'läuft').length + ' von ' + results.length + ' laufen. Einzelheiten: ' + OUT);
+  console.log('\n' + results.filter((r) => /^läuft/.test(r.result || '')).length + ' von ' + results.length + ' laufen. Einzelheiten: ' + OUT);
   chrome.kill(); process.exit(0);
 })().catch((e) => { console.error(e); chrome.kill(); process.exit(1); });

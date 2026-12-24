@@ -1,4 +1,4 @@
-/* RetroHub 9.4.1 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 9.4.2 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -711,7 +711,7 @@
       '<button type="button" class="icon-btn close" data-action="close-detail" aria-label="Dialog schließen">' + icon('close') + '</button></div>' +
       '<div class="sheet-body stack">' + (g.desc ? '<p>' + esc(g.desc) + '</p>' : '') +
       '<div class="row"><span class="tag">' + esc(playersText(g)) + '</span><span class="tag">' + g.files.length + (g.files.length === 1 ? ' Datei' : ' Dateien') + ', ' + fmtSize(g.size) + '</span><span class="tag">Kern ' + esc(s.core || '?') + '</span><span class="tag">Freigabe ' + esc(ratingText(g.rating)) + '</span>' + (g.discs ? '<span class="tag">' + g.discs + ' Discs</span>' : '') + '</div>' +
-      (g.discs ? '<p class="muted">Disc wechseln: im Emulator-Menü unter „Disks“.</p>' : '') +
+      (g.discs ? '<p class="muted">' + (/^(c64|c128|vic20|plus4|pet|amiga)$/.test(g.system) ? 'Diskette' : 'Disc') + ' wechseln: im Emulator-Menü unter „Disks“.</p>' : '') +
       '<p class="muted">' + g.files.map(function (f) { return esc(f.name); }).join(', ') + '</p>' +
       (reason ? '<div class="notice"><strong>' + esc(reason) + ':</strong><span>' + (reason === 'BIOS fehlt' ? 'Für ' + esc(s.name) + ' wird eine BIOS-Datei benötigt (' + esc(s.biosHint || '') + ').' : 'Der Emulator für ' + esc(s.name) + ' ist noch nicht geladen.') + (admin ? ' Unter Administration nachholen.' : ' Ein Admin kann das nachholen.') + '</span></div>' : '') +
       (s.experimental ? '<div class="notice exp"><strong>Experimentell:</strong><span>' + esc(s.experimental) + '</span></div>' : '') +

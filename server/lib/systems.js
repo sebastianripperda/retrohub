@@ -2,7 +2,7 @@
 /* RetroHub 9 – unterstützte Systeme (EmulatorJS 4.2.3). key = EmulatorJS-Systemname.
    bios: 'required' | 'optional' | null; biosHint = übliche Dateinamen laut libretro-Dokumentation des Kerns.
    check: optionale Dateikopf-Prüfung für eindeutige Formate (nur wenn die Endung dazu passt).
-   noStates: Kern kann keine Spielstände speichern (im Emulatortest 9.4.1 geprüft); experimental: bekannte Einschränkungen. */
+   noStates: Kern kann keine Spielstände speichern (im Emulatortest geprüft; DOS seit 9.4.2 mit Spielständen); experimental: bekannte Einschränkungen. */
 const MB = 1048576;
 const hex = (b, o, h) => b.length >= o + h.length / 2 && b.slice(o, o + h.length / 2).toString('hex') === h;
 const asc = (b, o, s) => b.length >= o + s.length && b.slice(o, o + s.length).toString('binary') === s;
@@ -41,7 +41,7 @@ const SYSTEMS = [
   { key: 'pet', name: 'Commodore PET', maker: 'Commodore', core: 'vice_xpet', exts: ['.prg', '.d64', '.tap'], maxMB: 4, players: 1 },
   { key: 'plus4', name: 'Commodore Plus/4', maker: 'Commodore', core: 'vice_xplus4', exts: ['.prg', '.d64', '.tap'], maxMB: 4, players: 2 },
   { key: 'vic20', name: 'Commodore VIC-20', maker: 'Commodore', core: 'vice_xvic', exts: ['.prg', '.crt', '.d64', '.tap'], maxMB: 4, players: 2 },
-  { key: 'dos', name: 'MS-DOS', maker: 'PC', core: 'dosbox_pure', exts: ['.zip', '.dosz', '.exe', '.com', '.bat', '.iso', '.cue'], maxMB: 2048, players: 1, threads: true, noStates: true }
+  { key: 'dos', name: 'MS-DOS', maker: 'PC', core: 'dosbox_pure', exts: ['.zip', '.dosz', '.exe', '.com', '.bat', '.iso', '.cue'], maxMB: 2048, players: 1, threads: true }
 ];
 for (const s of SYSTEMS) {
   s.maxBytes = s.maxMB * MB;

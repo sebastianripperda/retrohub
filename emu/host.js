@@ -57,6 +57,30 @@
       g.FS.writeFile(p, new Uint8Array(data)); g.loadSaveFiles(); return true;
     } catch (e) { return false; }
   }
+  // Disketten und Kassetten laden wie am Original langsam – Hinweis, damit niemand an einen Absturz denkt
+  var SLOW_MEDIA = /\.(d64|g64|d71|d81|t64|tap|adf|adz|dms|ipf|hdf|lha|m3u|zip)$/i;
+  var SLOW_CORES = ['vice_x64sc', 'vice_x128', 'vice_xvic', 'vice_xplus4', 'vice_xpet', 'puae'];
+  function diskHint(core, fileName) {
+    if (SLOW_CORES.indexOf(core) === -1 || !SLOW_MEDIA.test(String(fileName || ''))) return;
+    var el = document.getElementById('hint');
+    el.textContent = 'Das Spiel wird von ' + (core === 'puae' ? 'Diskette' : 'Diskette oder Kassette') + ' geladen – wie am Original dauert das bis zu 40 Sekunden.';
+    el.hidden = false; setTimeout(function () { el.hidden = true; }, 40000);
+  }
+  // Manche Browser (z. B. Safari) geben Ton und damit die Emulation erst nach einer Berührung frei.
+  // Läuft das Spiel kurz nach dem Start nicht an, „Zum Starten tippen“ anzeigen; die Berührung gibt es frei.
+  function frameNum() { try { return gm().getFrameNum(); } catch (e) { return -1; } }
+  function ensureRunning() {
+    var first = frameNum();
+    setTimeout(function () {
+      if (frameNum() !== first || (window.EJS_emulator && window.EJS_emulator.paused)) return;
+      var el = document.getElementById('msg'); el.textContent = 'Zum Starten tippen'; el.className = 'tap'; el.hidden = false;
+      var go = function () {
+        el.hidden = true; el.className = '';
+        try { var em = window.EJS_emulator, ctx = em.Module && em.Module.AL && em.Module.AL.currentCtx; if (ctx && ctx.audioCtx && ctx.audioCtx.resume) ctx.audioCtx.resume(); em.play(); } catch (e) { /* Emulator setzt selbst fort */ }
+      };
+      el.addEventListener('pointerdown', go, { once: true }); document.addEventListener('keydown', go, { once: true });
+    }, 2500);
+  }
   function boot(m) {
     if (booted) return; booted = true;
     if (!/^[a-z0-9_]+$/.test(String(m.core || ''))) { post({ rh: 'error', message: 'Kern unbekannt' }); return; }
@@ -74,6 +98,8 @@
     window.EJS_pathtodata = '/_emu/ejs/';
     window.EJS_startOnLoaded = true;
     window.EJS_DEBUG_XX = true;            // unminifizierte Quellen aus dem npm-Paket verwenden
+    // DOSBox Pure: Spielstände ausdrücklich einschalten (Speicherplätze und automatisches Speichern beim Beenden)
+    if (m.core === 'dosbox_pure') window.EJS_defaultOptions = { dosbox_pure_savestate: 'on' };
     window.EJS_threads = !!m.threads;      // PPSSPP und DOSBox Pure benötigen Threads (SharedArrayBuffer)
     window.EJS_disableDatabases = true;
     window.EJS_language = 'de-GER';
@@ -84,6 +110,8 @@
       if (pendingSram) writeSram(pendingSram);
       if (pendingState) { try { gm().loadState(new Uint8Array(pendingState)); } catch (e) { post({ rh: 'error', message: 'Spielstand konnte nicht geladen werden' }); } }
       post({ rh: 'started', crossOriginIsolated: !!self.crossOriginIsolated });
+      diskHint(m.core, m.fileName);
+      ensureRunning();
     };
     msg('Lade Emulator …');
     var s = document.createElement('script'); s.src = '/_emu/ejs/loader.js';

@@ -1,4 +1,4 @@
-/* RetroHub 9.5.1 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 9.8.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -25,7 +25,7 @@
   var SYS_ABBR = { nes: 'NES', snes: 'SNES', n64: 'N64', gb: 'GB', gba: 'GBA', nds: 'NDS', vb: 'VB', psx: 'PS1', psp: 'PSP', segaMS: 'SMS', segaMD: 'MD', segaGG: 'GG', segaCD: 'MCD', sega32x: '32X', segaSaturn: 'SAT', atari2600: '2600', atari5200: '5200', atari7800: '7800', lynx: 'LYNX', jaguar: 'JAG', pce: 'PCE', pcfx: 'PC-FX', ngp: 'NGP', ws: 'WS', coleco: 'CV', '3do': '3DO', arcade: 'FBN', mame: 'MAME', amiga: 'AMIGA', c64: 'C64', c128: 'C128', pet: 'PET', plus4: '+4', vic20: 'VIC', dos: 'DOS' };
   function rebuildCatalog(systems, games) {
     if (systems) { SYSTEMS = systems; SYS = {}; systems.forEach(function (s) { SYS[s.key] = s; }); }
-    if (games) GAMES = games.map(function (g) { return { id: 'g' + g.id, gid: g.id, title: g.title, system: g.system, systemName: g.systemName, files: g.files, size: g.size, players: g.players, desc: g.desc, year: g.year, genre: g.genre, rating: g.rating, cover: g.cover, discs: g.discs, ready: g.ready, addedAt: g.addedAt, addedBy: g.addedBy, collections: g.collections || [] }; });
+    if (games) GAMES = games.map(function (g) { return { id: 'g' + g.id, gid: g.id, title: g.title, system: g.system, systemName: g.systemName, files: g.files, size: g.size, players: g.players, desc: g.desc, year: g.year, genre: g.genre, rating: g.rating, cover: g.cover, coverThumb: !!g.coverThumb, discs: g.discs, ready: g.ready, addedAt: g.addedAt, addedBy: g.addedBy, collections: g.collections || [] }; });
     GAME = {}; GAMES.forEach(function (g) { GAME[g.id] = g; });
     if (state.pendingPlay && GAME[state.pendingPlay] && state.me) { var pp = state.pendingPlay; state.pendingPlay = null; setTimeout(function () { openDetail(pp); }, 0); }
   }
@@ -36,7 +36,7 @@
   function makerOf(key) { return SYS[key] ? SYS[key].maker : ''; }
   function glyph(key) { return SYS_ABBR[key] || String(key).toUpperCase(); }
   function spine(key, g) {
-    if (g && g.cover) return '<span class="cart-label has-cover" aria-hidden="true"><img src="/api/library/' + g.gid + '/cover?v=' + esc(g.cover) + '" alt="" loading="lazy" decoding="async"><span class="sys-abbr">' + esc(glyph(key)) + '</span></span>';
+    if (g && g.cover) return '<span class="cart-label has-cover" aria-hidden="true"><img src="/api/library/' + g.gid + '/cover?' + (g.coverThumb ? 's=t&' : '') + 'v=' + esc(g.cover) + '" alt="" loading="lazy" decoding="async"><span class="sys-abbr">' + esc(glyph(key)) + '</span></span>';
     return '<span class="cart-label" aria-hidden="true"><span class="sys-abbr">' + esc(glyph(key)) + '</span></span>';
   }
   function ratingText(r) { return r === null || r === undefined ? 'nicht eingestuft' : 'ab ' + r; }
@@ -53,7 +53,8 @@
     data: { favorites: [], progress: { best: {}, time: {}, plays: {}, last: null }, stats: {} },
     rooms: [], couch: null, couchId: null, myCouch: null,
     friends: null, notifications: [], chat: {}, channel: 'allgemein', tournaments: null, tournamentId: null,
-    theme: local.get('theme', 'system'), reduceMotion: local.get('reduceMotion', false), online: false
+    theme: local.get('theme', 'system'), reduceMotion: local.get('reduceMotion', false), online: false,
+    tvMode: local.get('tvMode', 'auto'), tvActive: false, tvAuto: false, tvExit: false
   };
 
   /* ---------- Server-API ---------- */
@@ -159,7 +160,7 @@
   /* ---------- Router ---------- */
   var VIEWS = {
     anmelden: 'Anmelden', home: 'Start', spiele: 'Spiele', favoriten: 'Favoriten', gemeinsam: 'Netplay', couch: 'Couch-Modus', controller: 'Controller',
-    turniere: 'Turniere', freunde: 'Freunde', chat: 'Chat', mitteilungen: 'Mitteilungen', profil: 'Profil', einstellungen: 'Einstellungen', admin: 'Administration', mehr: 'Mehr'
+    turniere: 'Turniere', freunde: 'Freunde', chat: 'Chat', mitteilungen: 'Mitteilungen', profil: 'Profil', einstellungen: 'Einstellungen', admin: 'Administration', mehr: 'Mehr', tv: 'Fernseher'
   };
   var ADULT_ONLY = { freunde: 1, chat: 1 };
   var currentView = null;
@@ -172,8 +173,11 @@
     else if (v === 'anmelden') v = 'home';
     if (state.me && ADULT_ONLY[v] && state.me.role === 'child') v = 'home';
     if (state.me && v === 'admin' && state.me.role !== 'admin') v = 'home';
+    if (state.me && v === 'home' && state.tvMode === 'always' && !state.tvExit) v = 'tv';
+    if (v === 'tv') { state.tvActive = true; state.tvExit = false; }
     currentView = v;
     document.body.classList.toggle('auth', v === 'anmelden');
+    document.body.classList.toggle('tv', v === 'tv');
     document.title = VIEWS[v] + ' – RetroHub';
     $$('.nav-link, .bottomnav a').forEach(function (a) {
       var target = a.getAttribute('href').slice(1);
@@ -184,6 +188,7 @@
     RENDER[v]();
     if (state.pendingPlay && state.me && GAME[state.pendingPlay]) { var pp2 = state.pendingPlay; state.pendingPlay = null; openDetail(pp2); }
     if (fromUser) { var main = $('#main'); main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+    if (v === 'tv' && !$('#detail').open) { var first = $('#main .tv-card'); if (first) first.focus({ preventScroll: true }); }
   }
   function go(v) { if (location.hash === '#' + v) route(true); else location.hash = v; }
   var RENDER = {};
@@ -255,6 +260,55 @@
       '<div class="panel"><h2>Netplay <span class="tag exp">Experimentell</span></h2><p class="muted">Jede Person spielt am eigenen Gerät, abgeglichen über den RetroHub-Server im Heimnetz.</p><a class="btn secondary" href="#gemeinsam">Offene Räume</a></div></section>';
     $('#main').innerHTML = html;
   };
+
+  /* ---------- Fernseher-Modus (9.6) ---------- */
+  function tvCard(g, big) {
+    var p = state.data.progress, at = p.at && p.at[g.id];
+    return '<li><button type="button" class="tv-card' + (big ? ' big' : '') + (playable(g) ? '' : ' dim') + '" data-open="' + esc(g.id) + '">' + spine(g.system, g) +
+      '<span class="tv-meta"><b>' + esc(g.title) + '</b><span>' + esc(sysName(g.system)) + (big && at ? ' · ' + esc(fmtTime(at)) : '') + (playable(g) ? '' : ' · ' + esc(notReadyReason(g))) + '</span></span></button></li>';
+  }
+  function tvRow(id, title, list, big) {
+    if (!list.length) return '';
+    return '<section class="tv-section" aria-labelledby="tv-' + id + '"><h2 class="tv-row-title" id="tv-' + id + '">' + esc(title) + '</h2><ul class="tv-row">' + list.slice(0, 30).map(function (g) { return tvCard(g, big); }).join('') + '</ul></section>';
+  }
+  RENDER.tv = function () {
+    var p = state.data.progress, at = p.at || {}, pt = state.playtime, child = state.me.role === 'child';
+    var recent = GAMES.filter(function (g) { return at[g.id]; }).sort(function (a, b) { return at[b.id] - at[a.id]; }).slice(0, 8);
+    var favs = GAMES.filter(function (g) { return isFav(g.id); });
+    var az = GAMES.slice().sort(function (a, b) { return a.title.localeCompare(b.title, 'de'); });
+    var rest = collectionDefs().filter(function (c) { return c.id !== 'alle' && c.id !== 'fav' && c.id !== 'zuletzt'; });
+    var time = child && pt && pt.remainingMin !== null ? ' · noch ' + pt.remainingMin + ' Min.' : '';
+    var html = '<h1 class="sr-only">Fernseher-Modus</h1><div class="tv-top"><span class="tv-user">' + avatar(state.me, true) + esc(state.me.display) + '<span class="muted">' + esc(new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })) + esc(time) + '</span></span>' +
+      '<span class="row"><a class="btn secondary small" href="#einstellungen">Einstellungen</a><button class="btn secondary small" type="button" data-action="tv-exit">Fernseher-Modus beenden</button></span></div>';
+    if (!GAMES.length) html += '<section class="section">' + emptyLibraryHTML() + '</section>';
+    html += tvRow('resume', 'Weiterspielen', recent, true) + tvRow('fav', 'Favoriten', favs, false);
+    rest.forEach(function (c) { html += tvRow(c.id.replace(/[^a-z0-9]/gi, '-'), c.name, GAMES.filter(c.test), false); });
+    html += tvRow('all', 'Alle Spiele', az, false);
+    html += '<p class="tv-hints" aria-hidden="true"><span><i class="pad a">A</i>Öffnen</span><span><i class="pad b">B</i>Zurück</span><span><i class="pad y">Y</i>Favorit</span><span><i class="pad">☰</i>Menü</span><span class="muted">Im Spiel: Select + Start = zurück zur Bibliothek</span></p>';
+    $('#main').innerHTML = html;
+  };
+  function tvExit() { state.tvActive = false; state.tvAuto = false; state.tvExit = true; go('home'); }
+  function tvHooks() {
+    return {
+      isOn: function () { return state.tvActive && !!state.me; },
+      playerOpen: function () { return $('#player').open; },
+      closePlayer: function () { requestClose(); },
+      reduceMotion: function () { return !!state.reduceMotion; },
+      autoEnter: function () {
+        if (!state.me || state.tvMode !== 'auto' || state.tvExit || window.innerWidth < 1100 || document.querySelector('dialog[open]')) return;
+        state.tvAuto = true; state.tvExit = false; go('tv');
+      },
+      pointer: function () { if (state.tvAuto && state.tvActive && !document.querySelector('dialog[open]')) { state.tvAuto = false; state.tvActive = false; if (currentView === 'tv') go('home'); } },
+      back: function () {
+        var tu = document.getElementById('timeup');
+        if (tu && tu.open) { tu.close(); return; }
+        if ($('#detail').open) { closeDetail(); return; }
+        if (currentView !== 'tv') go('tv');
+      },
+      fav: function (el) { var b = el && el.closest && el.closest('[data-open], [data-fav]'); var id = b && (b.dataset.open || b.dataset.fav); if (id && GAME[id]) toggleFav(id); },
+      menu: function () { var b = $('#main .tv-top .btn'); if (b && currentView === 'tv') b.focus(); }
+    };
+  }
 
   /* ---------- Spielzeit (Kinderprofile, 9.5) ---------- */
   function loadPlaytime() { return api('GET', '/api/me/playtime').then(function (r) { state.playtime = r.playtime; if (currentView === 'home') RENDER.home(); }, function () { return null; }); }
@@ -537,12 +591,13 @@
       (played.length ? '<ul class="list">' + played.map(function (g) { return '<li class="person cat-' + g.cat + '"><span aria-hidden="true">' + esc(g.glyph) + '</span><span class="grow"><b>' + esc(g.title) + '</b><br><span class="muted">' + (p.plays[g.id] || 0) + ((p.plays[g.id] || 0) === 1 ? ' Runde, ' : ' Runden, ') + fmtMin(p.time[g.id] || 0) + '</span></span><span>' + (p.best[g.id] !== undefined ? p.best[g.id] : '') + '</span></li>'; }).join('') + '</ul>' : '<p class="muted">Noch keine Runden gespielt.</p>') +
       (Object.keys(s).length ? '<h3 class="section">Netzwerkspiele</h3><ul class="list">' + Object.keys(s).map(function (k) { return '<li class="person"><span class="grow"><b>' + esc(GAME[k] ? GAME[k].title : k) + '</b></span><span>' + s[k].w + ' Siege, ' + s[k].l + ' Niederlagen' + (s[k].d ? ', ' + s[k].d + ' Unentschieden' : '') + '</span></li>'; }).join('') + '</ul>' : '') + '</section>' +
       '<section class="panel" aria-labelledby="pf-pw"><h2 id="pf-pw">' + (state.hasPassword === false ? 'Passwort festlegen' : 'Passwort ändern') + '</h2><form id="pw-form" class="stack">' + (state.hasPassword === false ? '<p class="muted">Dein Konto wurde über das Anmelde-Portal angelegt. Mit einem Passwort kannst du dich auch direkt bei RetroHub anmelden.</p>' : '<label class="field" for="pw-old">Aktuelles Passwort<input id="pw-old" type="password" autocomplete="current-password" required></label>') + '<label class="field" for="pw-new">Neues Passwort<input id="pw-new" type="password" autocomplete="new-password" required minlength="' + (me.role === 'child' ? 4 : 8) + '"></label><button class="btn" type="submit">' + (state.hasPassword === false ? 'Passwort festlegen' : 'Passwort ändern') + '</button></form></section></div>';
+    if (me.role === 'child') html += '<section class="section" aria-label="Deine Spielzeit"><div class="kid-hist" id="hist-' + esc(me.id) + '"><p class="muted">Lade …</p></div></section>';
     html += '<section class="panel section" aria-labelledby="pf-savehead"><h2 id="pf-savehead">Spielstände</h2><div id="pf-saves"><p class="muted">Lade …</p></div></section>';
     if (me.role !== 'child') html += '<section class="panel section" aria-labelledby="pf-kids"><h2 id="pf-kids">Kinderprofile</h2><p class="muted">Kinderprofile können spielen, Netplay und den Couch-Modus nutzen. Chat, Direktnachrichten und Freundschaften sind für sie gesperrt.</p><div id="kids"><p class="muted">Lade …</p></div>' +
       '<form id="kid-form" class="inline-form section"><label class="field" for="kid-name">Benutzername<input id="kid-name" autocapitalize="none" required maxlength="24"></label><label class="field" for="kid-display">Anzeigename<input id="kid-display" maxlength="24"></label><label class="field" for="kid-pw">PIN/Passwort (mind. 4)<input id="kid-pw" type="password" autocomplete="new-password" required minlength="4"></label><button class="btn" type="submit">Kinderprofil anlegen</button></form></section>';
     $('#main').innerHTML = html;
     loadSavesList();
-    if (me.role !== 'child') loadKids();
+    if (me.role !== 'child') loadKids(); else loadHist(me.id, 'w');
   };
   function kidTimeHTML(c) {
     var o = function (v, l, s) { return '<option value="' + v + '"' + (s ? ' selected' : '') + '>' + l + '</option>'; }, pt = c.playtime || {};
@@ -553,22 +608,84 @@
       '<span class="muted kid-today">Heute gespielt: ' + (pt.usedMin || 0) + ' Min.' + (pt.limitMin ? ' von ' + pt.limitMin : '') + '</span>' +
       (pt.limitMin || c.windowFrom ? '<button class="btn small secondary" type="button" data-kid-extend="' + esc(c.id) + '">Heute +15 Min.</button>' : '');
   }
+  var WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  function histHTML(h, who, uid, days) {
+    var max = 1; h.days.forEach(function (d) { max = Math.max(max, d.min, d.limitMin || 0); });
+    var desc = 'Spielzeit der letzten ' + h.days.length + ' Tage: ' + h.days.map(function (d) { return WD[d.weekday] + ' ' + d.min; }).join(', ') + ' Minuten';
+    var over = h.days.filter(function (d) { return d.limitMin && d.min > d.limitMin; }).length;
+    return '<div class="hist panel"><div class="section-head"><h3>Verlauf' + (who ? ' von ' + esc(who) : '') + '</h3>' + histRange(uid, days) + '</div>' +
+      '<div class="bars' + (h.days.length > 7 ? ' many' : '') + '" role="img" aria-label="' + esc(desc) + '">' + h.days.map(function (d, i) {
+        var lab = h.days.length > 7 ? (i % 5 === 4 || i === h.days.length - 1 ? String(Number(d.day.slice(8))) + '.' : '') : WD[d.weekday];
+        return '<div><span class="bar' + (d.limitMin && d.min > d.limitMin ? ' warnbar' : '') + '" style="height:' + Math.round(d.min * 100 / max) + '%"></span>' + (d.limitMin ? '<i class="lim" style="bottom:' + Math.round(d.limitMin * 100 / max) + '%"></i>' : '') + '<small>' + lab + '</small></div>';
+      }).join('') + '</div>' +
+      '<div class="kv"><span>Gesamt</span><b>' + fmtMin(h.totalMin * 60) + '</b><span>Ø pro Tag</span><b>' + fmtMin(h.avgMin * 60) + '</b><span>Verlängert</span><b>' + h.extended + '×</b>' + (over ? '<span>Über der Grenze</span><b>' + over + '×</b>' : '') + '</div>' +
+      (h.top.length ? '<p class="small"><b>Meistgespielt</b></p><div class="list-mini">' + h.top.map(function (x) { return '<span>' + esc(x.title) + '</span><b>' + fmtMin(x.min * 60) + '</b>'; }).join('') + '</div>' : '<p class="muted">In diesem Zeitraum wurde nicht gespielt.</p>') +
+      '<p class="muted small">Linie: Tagesgrenze. Gespeichert werden Minuten pro Tag und Spiel, 60 Tage lang.</p></div>';
+  }
+  function histRange(uid, days) {
+    return '<span class="row" role="group" aria-label="Zeitraum">' + [['w', 'Woche'], [7, '7 Tage'], [30, '30 Tage']].map(function (o) { return '<button class="btn small' + (days === o[0] ? '' : ' secondary') + '" type="button" aria-pressed="' + (days === o[0]) + '" data-hist="' + esc(uid) + '" data-hist-days="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</span>';
+  }
+  function hm2(min) { var h = Math.floor(min / 60), m = min % 60; return h ? h + ' Std.' + (m ? ' ' + m + ' Min.' : '') : m + ' Min.'; }
+  function dShort(k) { return Number(k.slice(8)) + '.' + Number(k.slice(5, 7)) + '.'; }
+  /* Wochenbericht (9.7): Montag bis Sonntag, Vergleich zur Vorwoche, Grenze, meistgespielte Spiele */
+  function weekHTML(w, who, uid) {
+    var max = 1; w.days.forEach(function (d) { max = Math.max(max, d.min, d.limitMin || 0); });
+    var diff = w.prevTotalMin === null ? '' : w.prevTotalMin === 0 ? (w.totalMin ? ' · Vorwoche nicht gespielt' : '') : ' · Vorwoche ' + hm2(w.prevTotalMin) + ' (' + (w.totalMin >= w.prevTotalMin ? '+' : '−') + Math.abs(Math.round((w.totalMin - w.prevTotalMin) * 100 / w.prevTotalMin)) + ' %)';
+    var desc = 'Spielzeit pro Tag: ' + w.days.map(function (d) { return WD[d.weekday] + ' ' + d.min; }).join(', ') + ' Minuten';
+    var nav = '<span class="row" role="group" aria-label="Woche wählen"><button class="btn small secondary" type="button" data-hist="' + esc(uid) + '" data-hist-days="w" data-hist-off="' + (w.offset + 1) + '"' + (w.hasOlder ? '' : ' disabled') + ' aria-label="Vorwoche">‹</button><span class="small muted week-range">' + (w.offset === 0 ? 'Diese Woche, ' : '') + dShort(w.from) + '–' + dShort(w.to) + '</span><button class="btn small secondary" type="button" data-hist="' + esc(uid) + '" data-hist-days="w" data-hist-off="' + (w.offset - 1) + '"' + (w.offset ? '' : ' disabled') + ' aria-label="Nächste Woche">›</button></span>';
+    return '<div class="hist panel"><div class="section-head"><h3>Woche' + (who ? ' von ' + esc(who) : '') + '</h3>' + histRange(uid, 'w') + '</div>' + nav +
+      '<div class="week-cards"><div><span class="muted small">Gespielt</span><b>' + hm2(w.totalMin) + '</b><span class="small muted">Ø ' + hm2(w.avgMin) + ' pro Tag' + diff + '</span></div>' +
+      '<div><span class="muted small">Tagesgrenze</span><b>' + (w.overDays ? w.overDays + ' × überschritten' : 'eingehalten') + '</b><span class="small muted">' + (w.extendedDays ? w.extendedDays + ' × verlängert, zusammen ' + w.bonusMin + ' Min.' : 'nicht verlängert') + '</span></div>' +
+      '<div><span class="muted small">Meistgespielt</span><b>' + (w.top[0] ? esc(w.top[0].title) : '–') + '</b><span class="small muted">' + (w.top[0] ? hm2(w.top[0].min) + (w.top[1] ? ' · danach ' + esc(w.top[1].title) + ' (' + hm2(w.top[1].min) + ')' : '') : 'diese Woche nicht gespielt') + '</span></div></div>' +
+      '<div class="bars" role="img" aria-label="' + esc(desc) + '">' + w.days.map(function (d) {
+        return '<div' + (d.future ? ' class="future"' : '') + '><span class="bar' + (d.limitMin && d.min > d.limitMin ? ' warnbar' : '') + '" style="height:' + Math.round(d.min * 100 / max) + '%"></span>' + (d.limitMin && !d.future ? '<i class="lim" style="bottom:' + Math.round(d.limitMin * 100 / max) + '%"></i>' : '') + '<small>' + WD[d.weekday] + '</small></div>';
+      }).join('') + '</div><p class="muted small">Linie: Tagesgrenze. Die Woche geht von Montag bis Sonntag.</p></div>';
+  }
+  function loadWeek(uid, off) {
+    var box = document.getElementById('hist-' + uid); if (!box) return;
+    var self = state.me && uid === state.me.id, who = box.dataset.who || '';
+    api('GET', (self ? '/api/me/playtime/week' : '/api/children/' + uid + '/playtime/week') + '?offset=' + off).then(function (r) {
+      var b = document.getElementById('hist-' + uid); if (!b) return; b.hidden = false; b.innerHTML = weekHTML(r.week, self ? '' : who, uid);
+    }, errToast);
+  }
+  function loadHist(uid, days) {
+    if (days === 'w') return loadWeek(uid, 0);
+    var box = document.getElementById('hist-' + uid); if (!box) return;
+    var self = state.me && uid === state.me.id, who = box.dataset.who || '';
+    api('GET', self ? '/api/me/playtime/history?days=' + days : '/api/children/' + uid + '/playtime/history?days=' + days).then(function (r) {
+      var b = document.getElementById('hist-' + uid); if (!b) return; b.hidden = false; b.innerHTML = histHTML(r.history, self ? '' : who, uid, days);
+    }, errToast);
+  }
   function loadKids() {
     api('GET', '/api/children').then(function (r) {
       var box = $('#kids'); if (!box) return;
-      box.innerHTML = r.children.length ? '<ul class="list">' + r.children.map(function (c) { return '<li class="person">' + avatar(c, true) + '<span class="grow"><b>' + esc(c.display) + '</b> <span class="muted">@' + esc(c.name) + '</span></span><label class="field kid-rating" for="kid-r-' + esc(c.id) + '"><span class="sr-only">Altersfreigabe für ' + esc(c.display) + '</span><select id="kid-r-' + esc(c.id) + '" data-kid-rating="' + esc(c.id) + '">' + [0, 6, 12, 16].map(function (r) { return '<option value="' + r + '"' + (c.maxRating === r ? ' selected' : '') + '>Spiele ab ' + r + '</option>'; }).join('') + '</select></label><span class="row kid-time">' + kidTimeHTML(c) + '</span><span class="row"><button class="btn small secondary" type="button" data-kid-pw="' + esc(c.id) + '">PIN neu setzen</button><button class="btn small secondary" type="button" data-kid-del="' + esc(c.id) + '" aria-label="' + esc(c.display) + ' löschen">Löschen</button></span></li>'; }).join('') + '</ul>' : '<p class="muted">Noch keine Kinderprofile.</p>';
+      box.innerHTML = r.children.length ? '<ul class="list">' + r.children.map(function (c) { return '<li class="person">' + avatar(c, true) + '<span class="grow"><b>' + esc(c.display) + '</b> <span class="muted">@' + esc(c.name) + '</span></span><label class="field kid-rating" for="kid-r-' + esc(c.id) + '"><span class="sr-only">Altersfreigabe für ' + esc(c.display) + '</span><select id="kid-r-' + esc(c.id) + '" data-kid-rating="' + esc(c.id) + '">' + [0, 6, 12, 16].map(function (r) { return '<option value="' + r + '"' + (c.maxRating === r ? ' selected' : '') + '>Spiele ab ' + r + '</option>'; }).join('') + '</select></label><span class="row kid-time">' + kidTimeHTML(c) + '</span><span class="row"><button class="btn small secondary" type="button" data-hist="' + esc(c.id) + '" data-hist-days="w" aria-expanded="false" aria-controls="hist-' + esc(c.id) + '">Verlauf</button><button class="btn small secondary" type="button" data-kid-pw="' + esc(c.id) + '">PIN neu setzen</button><button class="btn small secondary" type="button" data-kid-del="' + esc(c.id) + '" aria-label="' + esc(c.display) + ' löschen">Löschen</button></span><div class="kid-hist" id="hist-' + esc(c.id) + '" data-who="' + esc(c.display) + '" hidden></div></li>'; }).join('') + '</ul>' : '<p class="muted">Noch keine Kinderprofile.</p>';
     }, errToast);
   }
   RENDER.einstellungen = function () {
     $('#main').innerHTML = '<h1>Einstellungen</h1><div class="grid-2"><section class="panel stack" aria-labelledby="st-look"><h2 id="st-look">Darstellung auf diesem Gerät</h2>' +
       '<fieldset class="field"><legend>Farbschema</legend>' + [['system', 'Wie das Gerät'], ['dark', 'Dunkel'], ['light', 'Hell']].map(function (o) { return '<label class="check"><input type="radio" name="theme" value="' + o[0] + '"' + (state.theme === o[0] ? ' checked' : '') + '> ' + o[1] + '</label>'; }).join('') + '</fieldset>' +
-      '<label class="check"><input type="checkbox" id="st-motion"' + (state.reduceMotion ? ' checked' : '') + '> Bewegungen reduzieren</label></section>' +
+      '<label class="check"><input type="checkbox" id="st-motion"' + (state.reduceMotion ? ' checked' : '') + '> Bewegungen reduzieren</label>' +
+      '<fieldset class="field"><legend>Fernseher-Modus (Bedienung mit Gamepad)</legend>' + [['auto', 'Automatisch', 'sobald ein Gamepad eine Taste drückt und der Bildschirm breit ist'], ['always', 'Immer', 'startet direkt in der Fernseher-Ansicht'], ['never', 'Nie', '']].map(function (o) { return '<label class="check"><input type="radio" name="tvmode" value="' + o[0] + '"' + (state.tvMode === o[0] ? ' checked' : '') + '> <span>' + o[1] + (o[2] ? '<br><span class="muted">' + o[2] + '</span>' : '') + '</span></label>'; }).join('') + '</fieldset>' +
+      '<a class="btn secondary" href="#tv">Fernseher-Modus jetzt öffnen</a>' +
+      '<h3 class="section">Als App</h3><div id="st-app">' + appHTML() + '</div></section>' +
       '<section class="panel stack" aria-labelledby="st-acc"><h2 id="st-acc">Konto</h2><p>Angemeldet als <b>' + esc(state.me.display) + '</b> (@' + esc(state.me.name) + ').</p><p class="muted">Favoriten, Spielstände und Nachrichten liegen auf dem RetroHub-Server und sind auf allen Geräten verfügbar.</p>' +
       (state.portal && state.portal.active ? '<p>Angemeldet über: <b>' + esc(state.portal.label || 'Anmelde-Portal') + '</b>. Beim nächsten Aufruf meldet das Portal dich wieder an. Ganz abmelden kannst du dich im Portal.</p>' +
         '<div class="row">' + (state.portal.url ? '<a class="btn secondary" href="' + esc(state.portal.url) + '" target="_top" rel="noopener">Zum Portal (dort abmelden)</a>' : '') +
         '<button class="btn secondary" type="button" data-action="logout">' + icon('logout') + ' Nur in RetroHub abmelden</button></div>'
-        : '<button class="btn secondary" type="button" data-action="logout">' + icon('logout') + ' Abmelden</button>') + '</section></div>';
+        : '<button class="btn secondary" type="button" data-action="logout">' + icon('logout') + ' Abmelden</button>') + '</section></div>' +
+      '<section class="panel section stack" aria-labelledby="st-ctl"><h2 id="st-ctl">Steuerung</h2><p class="muted">Änderst du im Spiel über das Emulator-Menü „Steuerung“ die Tasten, speichert RetroHub das in deinem Konto – pro System. Beim nächsten Start gilt die Belegung auf jedem Gerät. Lautstärke und Bildfilter bleiben pro Gerät.</p><div id="st-ctl-list"><p class="muted">Lade …</p></div></section>' +
+      '<section class="panel section stack" aria-labelledby="st-gc"><h2 id="st-gc">Auf diesem Gerät</h2><div id="st-gc-box" class="stack">' + gcHTML() + '</div></section>';
+    loadControls();
   };
+  function coreSystems(core) { return SYSTEMS.filter(function (s) { return s.core === core || s.altCore === core; }).map(function (s) { return s.name + (s.altCore === core ? ' (Schnell)' : ''); }).join(', ') || core; }
+  function loadControls() {
+    api('GET', '/api/me/controls').then(function (r) {
+      var box = $('#st-ctl-list'); if (!box) return;
+      box.innerHTML = r.controls.length ? '<ul class="list">' + r.controls.map(function (c) { return '<li class="person"><span class="grow"><b>' + esc(coreSystems(c.core)) + '</b><br><span class="muted">eigene Belegung, geändert ' + esc(fmtTime(c.at)) + '</span></span><button class="btn small secondary" type="button" data-ctl-reset="' + esc(c.core) + '">Zurücksetzen</button></li>'; }).join('') + '</ul>' +
+        (r.controls.length > 1 ? '<button class="btn small secondary" type="button" data-ctl-reset="alle">Alle zurücksetzen</button>' : '') : '<p class="muted">Alle Systeme nutzen die Standardbelegung.</p>';
+    }, errToast);
+  }
   /* ---------- Administration ---------- */
   var gamesPoll = null, adminTab = 'add';
   function sysSelect(id, sel) {
@@ -586,15 +703,17 @@
           '<progress id="url-progress" max="100" value="0" hidden aria-label="Fortschritt Download"></progress><p class="status-line" id="url-msg" role="alert"></p><button class="btn" type="submit">Herunterladen</button></form></div>' +
         '<div id="ad-tab-folder"' + (adminTab === 'folder' ? '' : ' hidden') + '><p class="muted">Liest den eingebundenen Ordner <b>' + esc(state.importDir || '/srv/retrohub-import') + '</b> (z. B. NAS-Freigabe, beim Installieren per IMPORT_DIR). Dateien werden nicht kopiert, sondern dort gelesen.</p><button class="btn secondary" type="button" data-action="import-scan">Ordner einlesen</button><p class="status-line" id="imp-result" role="status" aria-live="polite"></p><div id="import-list" class="section"></div></div>' +
       '</section>' +
-      '<section class="panel section" aria-labelledby="ad-lib"><h2 id="ad-lib">Spiele (' + GAMES.length + ')</h2><p class="muted">Kinderprofile sehen nur Spiele mit Altersfreigabe bis zu ihrer Grenze; nicht eingestufte Spiele bleiben für Kinder verborgen.</p><div id="ad-edit"></div><div id="ad-games"></div></section>' +
+      '<section class="panel section" aria-labelledby="ad-lib"><h2 id="ad-lib">Spiele (' + GAMES.length + ')</h2><p class="muted">Kinderprofile sehen nur Spiele mit Altersfreigabe bis zu ihrer Grenze; nicht eingestufte Spiele bleiben für Kinder verborgen.</p><div id="ad-edit"></div><div id="ad-thumbs"></div><div id="ad-games"></div></section>' +
       '<section class="panel section" aria-labelledby="ad-coll"><h2 id="ad-coll">Sammlungen</h2><p class="muted">Eigene Sammlungen erscheinen in der Spielebibliothek als Auswahl, z. B. „Auf Deutsch“ oder „Weihnachten“. Spiele ordnest du unter „Bearbeiten“ zu. Automatisch gibt es außerdem Favoriten, Zuletzt gespielt, Für Kinder, Zu zweit und je Genre.</p><div id="ad-colls"></div>' +
         '<form id="coll-form" class="inline-form" novalidate><label class="field" for="coll-name">Neue Sammlung<input id="coll-name" maxlength="40" placeholder="z. B. Auf Deutsch"></label><button class="btn" type="submit">Anlegen</button></form></section>' +
       '<section class="panel section" aria-labelledby="ad-emu"><div class="section-head"><h2 id="ad-emu">Emulatoren</h2><button class="btn" type="button" data-action="cores-all">Alle fehlenden laden</button></div><p class="muted">Kerne von EmulatorJS 4.2.3, geladen aus der npm-Registry und per SHA-256 geprüft. Danach laufen sie ohne Internet.</p><div id="ad-cores"><p class="muted">Lade …</p></div><pre class="log" id="ad-gamelog" tabindex="0" aria-label="Protokoll: Emulatoren nachladen" hidden></pre></section>' +
       '<section class="panel section" aria-labelledby="ad-bios"><h2 id="ad-bios">BIOS-Dateien</h2><p class="muted">Manche Systeme brauchen eine BIOS-Datei des Original-Geräts. Nur eigene Sicherungen verwenden.</p><div id="ad-bioslist"></div></section>' +
       '<div class="grid-2 section"><section class="panel" aria-labelledby="ad-sys"><div class="section-head"><h2 id="ad-sys">System</h2><button class="btn secondary small" type="button" data-action="admin-refresh">Aktualisieren</button></div><div id="ad-system"><p class="muted">Lade …</p></div></section>' +
-      '<section class="panel stack" aria-labelledby="ad-reg"><h2 id="ad-reg">Registrierung</h2><div id="ad-settings"></div></section></div>' +
+      '<div class="stack"><section class="panel stack" aria-labelledby="ad-reg"><h2 id="ad-reg">Registrierung</h2><div id="ad-settings"></div></section>' +
+      '<section class="panel stack" aria-labelledby="ad-upd"><h2 id="ad-upd">Updates</h2><div id="ad-update"><p class="muted">Lade …</p></div></section></div></div>' +
       '<section class="panel section" aria-labelledby="ad-users"><h2 id="ad-users">Konten</h2><div id="ad-userlist"><p class="muted">Lade …</p></div>' +
       '<form id="admin-user-form" class="inline-form section"><label class="field" for="au-new-name">Benutzername<input id="au-new-name" autocapitalize="none" required maxlength="24"></label><label class="field" for="au-new-display">Anzeigename<input id="au-new-display" maxlength="24"></label><label class="field" for="au-new-pw">Startpasswort (mind. 8)<input id="au-new-pw" type="password" autocomplete="new-password" required minlength="8"></label><label class="field" for="au-new-role">Rolle<select id="au-new-role"><option value="user">Mitglied</option><option value="admin">Administrator</option></select></label><button class="btn" type="submit">Konto anlegen</button></form><div id="ad-temp"></div></section>' +
+      '<section class="panel section" aria-labelledby="ad-store"><h2 id="ad-store">Speicherplatz</h2><div id="ad-storage"><p class="muted">Lade …</p></div></section>' +
       '<section class="panel section" aria-labelledby="ad-bak"><h2 id="ad-bak">Sicherung und Wiederherstellung</h2><p class="muted">Täglich legt der Server automatisch eine Sicherung an (Konten, Daten, Spielstände). Spieldateien, BIOS und Emulatoren sichert vzdump.</p>' +
       '<div class="row"><a class="btn" href="/api/admin/backup" download>Sicherung herunterladen</a><button class="btn secondary" type="button" data-action="backup-create">Sicherung auf dem Server anlegen</button><label class="btn secondary" for="restore-file">Wiederherstellen …</label><input class="sr-only" type="file" id="restore-file" accept="application/json,.json"></div>' +
       '<h3 class="section">Vollständige Sicherung</h3><p class="muted">Enthält zusätzlich hochgeladene Spieldateien, Cover und BIOS (kann mehrere GB groß sein). Spiele aus dem Import-Ordner bleiben dort und sind nicht enthalten.</p>' +
@@ -616,11 +735,102 @@
       var box = $('#ad-settings'); if (!box) return;
       box.innerHTML = '<fieldset class="field"><legend>Neue Konten</legend><label class="check"><input type="radio" name="registration" value="open"' + (s.registration === 'open' ? ' checked' : '') + '> Registrierung offen</label><label class="check"><input type="radio" name="registration" value="closed"' + (s.registration !== 'open' ? ' checked' : '') + '> Registrierung geschlossen</label></fieldset>';
     }, errToast);
-    loadAdminUsers(); loadCores(); loadAudit();
+    loadAdminUsers(); loadCores(); loadAudit(); loadUpdate(); loadStorage();
+  }
+  /* Hinweis auf neue Versionen (9.7): nur auf Knopfdruck oder wöchentlich, wenn eingeschaltet */
+  function updateHTML(s) {
+    var i = s.info, h = '';
+    if (i && i.latest) {
+      var when = i.publishedAt ? ' vom ' + new Date(i.publishedAt).toLocaleDateString('de-DE') : '';
+      h += i.newer ? '<p class="update-new" role="status"><b>Neue Version ' + esc(i.latest) + '</b>' + esc(when) + ' ist verfügbar. Installiert ist ' + esc(s.current) + '.</p>' +
+          (i.notes ? '<details class="update-notes"><summary>Was ist neu?</summary><pre>' + esc(i.notes) + '</pre></details>' : '') +
+          '<p class="muted small">Update auf dem Proxmox-Host: neues Archiv herunterladen und <code>./install.sh --update</code> ausführen. Spielstände und Einstellungen bleiben erhalten.</p>' +
+          '<p><a class="btn secondary small" href="' + esc(i.url) + '" target="_blank" rel="noopener noreferrer">Auf GitHub ansehen</a></p>'
+        : '<p role="status">RetroHub ist aktuell (' + esc(s.current) + ').</p>';
+    } else h += '<p class="muted">Installiert ist ' + esc(s.current) + '. Noch nicht nach Updates gesucht.</p>';
+    if (i && i.error) h += '<p class="status-line" role="alert">Letzte Prüfung fehlgeschlagen: ' + esc(i.error) + '</p>';
+    if (i && i.checkedAt) h += '<p class="muted small">Zuletzt geprüft: ' + esc(fmtTime(i.checkedAt)) + '</p>';
+    h += '<div class="row"><button class="btn secondary" type="button" data-action="update-check">Nach Updates suchen</button></div>' +
+      '<label class="check"><input type="checkbox" id="upd-auto"' + (s.auto ? ' checked' : '') + '> Einmal pro Woche automatisch prüfen</label>' +
+      '<p class="muted small">Fragt nur die neueste Versionsnummer bei GitHub (' + esc(s.repo) + ') ab. Es werden keine Daten über dich oder deine Spiele gesendet.</p>';
+    return h;
+  }
+  /* Speicherplatz (9.7): Übersicht und Aufräumen alter Spielstände, nur auf Knopfdruck */
+  var storageSort = 'size', storageData = null;
+  function storageHTML(st) {
+    var t = st.totals, parts = [['library', 'Spieldateien', 'm2'], ['saves', 'Spielstände', 'm1'], ['covers', 'Cover', 'm3'], ['backups', 'Sicherungen', 'm4']];
+    var whole = st.disk ? st.disk.total : parts.reduce(function (a, x) { return a + t[x[0]]; }, 0) || 1;
+    var rows = st.rows.slice().sort(function (a, b) { return storageSort === 'at' ? (a.at < b.at ? 1 : -1) : storageSort === 'user' ? a.user.localeCompare(b.user, 'de') || b.size - a.size : b.size - a.size; });
+    return '<div class="meter" role="img" aria-label="' + esc(parts.map(function (x) { return x[1] + ' ' + fmtSize(t[x[0]]); }).join(', ') + (st.disk ? ', frei ' + fmtSize(st.disk.free) : '')) + '">' + parts.map(function (x) { return '<span class="' + x[2] + '" style="width:' + Math.max(t[x[0]] ? 0.6 : 0, t[x[0]] * 100 / whole).toFixed(2) + '%"></span>'; }).join('') + '</div>' +
+      '<div class="legend">' + parts.map(function (x) { return '<span><i class="' + x[2] + '"></i>' + x[1] + ' ' + esc(fmtSize(t[x[0]])) + '</span>'; }).join('') + (t.importFolder ? '<span>Import-Ordner ' + esc(fmtSize(t.importFolder)) + ' (nicht im Container)</span>' : '') + (t.trash ? '<span>Papierkorb ' + esc(fmtSize(t.trash)) + '</span>' : '') + (st.disk ? '<span>frei ' + esc(fmtSize(st.disk.free)) + '</span>' : '') + '</div>' +
+      (rows.length ? '<div class="row section"><label class="field" for="stor-sort">Sortieren<select id="stor-sort">' + [['size', 'Größe'], ['at', 'Zuletzt gespeichert'], ['user', 'Person']].map(function (o) { return '<option value="' + o[0] + '"' + (storageSort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>' +
+        '<div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">Person</th><th scope="col">Spiel</th><th scope="col" class="n">Spielstände</th><th scope="col" class="n">Größe</th><th scope="col">Zuletzt</th><th scope="col"><span class="sr-only">Aktion</span></th></tr></thead><tbody>' +
+        rows.map(function (r) { return '<tr><td>' + esc(r.user) + '</td><td>' + esc(r.title) + '</td><td class="n">' + r.count + '</td><td class="n">' + esc(fmtSize(r.size)) + '</td><td>' + esc(new Date(r.at).toLocaleDateString('de-DE')) + '</td><td>' + (r.old ? '<button class="btn small secondary" type="button" data-prune-uid="' + esc(r.uid) + '" data-prune-game="' + esc(r.game) + '" data-prune-info="' + esc(r.old + ' ältere Spielstände (' + fmtSize(r.oldBytes) + ') von ' + r.user + ' in „' + r.title + '“') + '">Alte löschen</button>' : '<span class="muted small">nichts Altes</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        '<div class="row section"><label class="field" for="stor-age">Spielstände älter als<select id="stor-age">' + st.ages.map(function (d) { return '<option value="' + d + '"' + (d === 365 ? ' selected' : '') + '>' + (d === 180 ? '6 Monate' : d === 365 ? '1 Jahr' : '2 Jahre') + '</option>'; }).join('') + '</select></label><button class="btn secondary" type="button" data-action="prune-age">Löschen …</button></div>'
+        : '<p class="muted section">Noch keine Spielstände auf dem Server.</p>') +
+      '<p class="muted small">„Alte löschen“ behält den automatischen Spielstand, den Spielstand im Spiel (SRAM) und den neuesten Speicherplatz. Gelöschte Spielstände liegen noch ' + st.trashDays + ' Tage im Papierkorb auf dem Server, danach sind sie weg. Spieldateien und Cover löscht diese Ansicht nie.</p>';
+  }
+  function renderStorage() { var b = $('#ad-storage'); if (b && storageData) b.innerHTML = storageHTML(storageData); }
+  function loadStorage() { api('GET', '/api/admin/storage').then(function (st) { storageData = st; renderStorage(); }, errToast); }
+  function pruneSaves(body, what) {
+    api('POST', '/api/admin/storage/prune', Object.assign({ dryRun: true }, body)).then(function (dry) {
+      if (!dry.count) { toast('Nichts zu löschen'); return; }
+      if (!window.confirm((what || dry.count + ' Spielstände (' + fmtSize(dry.bytes) + ')') + ' löschen? Sie liegen danach noch ' + ((storageData && storageData.trashDays) || 14) + ' Tage im Papierkorb auf dem Server.')) return;
+      api('POST', '/api/admin/storage/prune', body).then(function (r) { toast(r.count + ' Spielstände gelöscht (' + fmtSize(r.bytes) + ')'); loadStorage(); loadAudit(); }, errToast);
+    }, errToast);
+  }
+  /* Update aus der Oberfläche (9.8): Paket prüfen, root spielt ein (retrohub-update.path), Fortschritt per Abfrage */
+  var sysUpd = { timer: null, startVersion: null, lastInfo: null };
+  function sysUpdHTML(u, info) {
+    if (!u.configured) return '<p class="muted small">Einspielen aus der Oberfläche ist hier nicht eingerichtet. Einmal <code>./install.sh --update</code> auf dem Proxmox-Host ausführen, danach geht es hier.</p>';
+    var st = u.status, run = u.queued || (st && st.state === 'run'), h = '<h3 class="section">Einspielen</h3>';
+    if (run) {
+      h += '<div class="upd-steps" role="status" aria-live="polite"><p><b>' + (st && st.action === 'rollback' ? 'Vorherige Version wird wiederhergestellt' : 'Update läuft') + (st && st.to ? ': ' + esc(st.to) : '') + '</b></p>' +
+        (st && st.state === 'run' ? '<ol class="steps">' + st.steps.map(function (x) { return '<li class="' + esc(x.state) + '">' + esc(x.title) + (x.sub ? ' <span class="muted small">' + esc(x.sub) + '</span>' : '') + '</li>'; }).join('') + '</ol>' : '<p class="muted small">Auftrag abgelegt, wartet auf den Start …</p>') +
+        '<p class="muted small">RetroHub startet dabei kurz neu. Diese Seite lädt sich danach selbst neu.</p></div>';
+      return h;
+    }
+    if (st && st.state && st.state !== 'run' && Date.now() - (st.ts || 0) < 3 * 864e5) h += '<p class="' + (st.state === 'ok' ? 'update-new' : 'status-line') + '" role="status">' + esc(st.message || '') + '</p>';
+    if (u.pending) {
+      var pd = u.pending;
+      h += '<div class="upd-pending"><p><b>Geprüftes Paket: RetroHub ' + esc(pd.version) + '</b> <span class="muted small">(' + esc(pd.source) + ')</span></p>' +
+        (pd.changes && pd.changes.length ? '<details class="update-notes"><summary>Änderungen (' + pd.changes.length + ')</summary><ul class="small">' + pd.changes.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></details>' : '') +
+        '<p class="muted small">Vorher wird der bisherige Stand gesichert. Startet die neue Version nicht, kehrt RetroHub automatisch zurück. Alle, die gerade spielen, werden kurz getrennt.</p>' +
+        '<div class="row"><button class="btn" type="button" data-action="sysupd-apply">Jetzt einspielen</button><button class="btn secondary" type="button" data-action="sysupd-discard">Verwerfen</button></div></div>';
+    } else {
+      h += '<div class="row">' + (info && info.newer ? '<button class="btn secondary" type="button" data-action="sysupd-download">' + esc(info.latest) + ' herunterladen und prüfen</button>' : '') +
+        '<label class="btn secondary" for="sysupd-file">Paket hochladen (.rhpkg) …</label><input class="sr-only" type="file" id="sysupd-file" accept=".rhpkg,application/octet-stream"></div>' +
+        '<progress id="sysupd-progress" max="100" value="0" hidden aria-label="Fortschritt Upload"></progress><div id="sysupd-checks"></div>';
+    }
+    if (u.previous) h += '<p class="small">Vorherige Version ' + esc(u.previous.version) + ' ist gesichert. <button class="btn small secondary" type="button" data-action="sysupd-rollback">Wiederherstellen …</button></p>';
+    h += '<p class="muted small">Nur Pakete mit gültiger Signatur werden angenommen (Schlüssel ' + esc(u.fingerprint) + ').</p>';
+    return h;
+  }
+  function checksHTML(list) {
+    return '<ul class="checks">' + list.map(function (c) { return '<li class="' + (c.ok ? 'ok' : 'bad') + '"><b>' + esc(c.title) + '</b>' + (c.sub ? ' <span class="muted small">' + esc(c.sub) + '</span>' : '') + '</li>'; }).join('') + '</ul>';
+  }
+  function renderUpdate(s, u) {
+    var b = $('#ad-update'); if (!b) return;
+    sysUpd.lastInfo = s.info; b.innerHTML = updateHTML(s) + (u ? sysUpdHTML(u, s.info) : '');
+    var run = u && (u.queued || (u.status && u.status.state === 'run'));
+    if (sysUpd.startVersion && u && u.current !== sysUpd.startVersion) { toast('RetroHub ' + u.current + ' läuft – Seite wird neu geladen'); setTimeout(function () { location.reload(); }, 1500); return; }
+    if (run) { if (!sysUpd.startVersion) sysUpd.startVersion = u.current; clearTimeout(sysUpd.timer); sysUpd.timer = setTimeout(loadUpdate, 2000); }
+    else if (sysUpd.startVersion && u && u.status && u.status.state === 'error') { sysUpd.startVersion = null; toast(u.status.message); }
+  }
+  function loadUpdate() {
+    Promise.all([api('GET', '/api/admin/update'), api('GET', '/api/admin/system-update').catch(function () { return null; })]).then(function (r) { renderUpdate(r[0], r[1]); },
+      function () { if (sysUpd.startVersion) { clearTimeout(sysUpd.timer); sysUpd.timer = setTimeout(loadUpdate, 2000); } }); // während des Neustarts ist der Server kurz weg
+  }
+  function sysUpdResult(r) {
+    var b = $('#sysupd-checks');
+    if (r.ok) { toast('Paket ' + r.manifest.version + ' geprüft'); loadUpdate(); return; }
+    if (b) b.innerHTML = '<p class="status-line" role="alert">Paket abgelehnt:</p>' + checksHTML(r.checks); else toast('Paket abgelehnt');
   }
   function renderAdminGames() {
     renderAdminColls();
     var box = $('#ad-games'); if (!box) return; var h = $('#ad-lib'); if (h) h.textContent = 'Spiele (' + GAMES.length + ')';
+    var miss = GAMES.filter(function (g) { return g.cover && !g.coverThumb; }).length, tb = $('#ad-thumbs');
+    if (tb) tb.innerHTML = miss ? '<p class="note-line">' + miss + (miss === 1 ? ' Cover hat' : ' Cover haben') + ' noch kein Vorschaubild. Mit Vorschaubildern lädt die Bibliothek deutlich schneller. <button class="btn small secondary" type="button" data-action="thumbs-make">Vorschaubilder erzeugen</button></p>' : '';
     box.innerHTML = GAMES.length ? '<ul class="list">' + GAMES.map(function (g) {
       var srcs = {}; g.files.forEach(function (f) { srcs[f.src] = 1; });
       return '<li class="person"><span class="tag">' + esc(glyph(g.system)) + '</span><span class="grow"><b>' + esc(g.title) + '</b> <span class="muted">' + esc(sysName(g.system)) + ', ' + g.files.length + (g.files.length === 1 ? ' Datei' : ' Dateien') + ', ' + fmtSize(g.size) + ', ' + Object.keys(srcs).map(function (x) { return { upload: 'Upload', url: 'URL', folder: 'Ordner' }[x] || x; }).join('/') + '</span>' + (notReadyReason(g) ? ' <span class="tag warn">' + esc(notReadyReason(g)) + '</span>' : '') + ' <span class="tag' + (g.rating === null || g.rating === undefined ? ' warn' : '') + '">' + esc(ratingText(g.rating)) + '</span>' + (g.cover ? ' <span class="tag">Cover</span>' : '') + '</span>' +
@@ -669,6 +879,31 @@
       return '<li class="person"><span class="grow"><b>' + esc(s.name) + '</b> <span class="tag' + (s.bios === 'required' ? ' warn' : '') + '">' + (s.bios === 'required' ? 'erforderlich' : 'optional') + '</span><br><span class="muted">' + esc(s.biosHint || '') + (s.biosInstalled ? ' – vorhanden: ' + esc(s.biosFile) : '') + '</span></span>' +
         (s.biosInstalled ? '<button class="btn small secondary" type="button" data-bios-del="' + esc(s.key) + '">Entfernen</button>' : '<form class="inline-form bios-form" data-bios="' + esc(s.key) + '"><label class="sr-only" for="bios-' + esc(s.key) + '">BIOS-Datei für ' + esc(s.name) + '</label><input id="bios-' + esc(s.key) + '" type="file"><label class="check"><input type="checkbox"> Eigene Sicherung</label><button class="btn small" type="submit">Hochladen</button></form>') + '</li>';
     }).join('') + '</ul>';
+  }
+  /* Vorschaubild (9.7): höchstens 640 px breit, WebP (sonst JPEG), unter 300 KB; spart beim Öffnen der Bibliothek viele MB */
+  function makeThumb(blob) {
+    return createImageBitmap(blob).then(function (img) {
+      var k = Math.min(1, 640 / img.width), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      var cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(img, 0, 0, c.width, c.height); if (img.close) img.close();
+      var enc = function (type, q) { return new Promise(function (res) { c.toBlob(res, type, q); }); };
+      return enc('image/webp', 0.82).then(function (b) { return b && b.type === 'image/webp' && b.size <= 300 * 1024 ? b : enc('image/jpeg', 0.8); })
+        .then(function (b) { return b && b.size <= 300 * 1024 ? b : enc('image/jpeg', 0.6); })
+        .then(function (b) { if (!b || b.size > 300 * 1024) throw new Error('Vorschaubild zu groß'); return b; });
+    });
+  }
+  function uploadThumb(gid, blob) { return makeThumb(blob).then(function (t) { return xhrUpload('/api/admin/library/' + gid + '/cover?thumb=1', t); }); }
+  // Für vorhandene Cover ohne Vorschaubild: nacheinander im Browser erzeugen
+  function makeMissingThumbs(btn) {
+    var todo = GAMES.filter(function (g) { return g.cover && !g.coverThumb; }), done = 0, bad = 0;
+    if (!todo.length) { toast('Alle Cover haben ein Vorschaubild'); return; }
+    btn.disabled = true;
+    var next = function () {
+      if (!todo.length) { btn.disabled = false; toast(done + ' Vorschaubilder erzeugt' + (bad ? ', ' + bad + ' fehlgeschlagen' : '')); refreshCatalog().then(renderAdminGames); return; }
+      var g = todo.shift(); btn.textContent = 'Erzeuge … ' + (done + bad + 1);
+      fetch('/api/library/' + g.gid + '/cover?v=' + encodeURIComponent(g.cover), { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.blob(); })
+        .then(function (b) { return uploadThumb(g.gid, b); }).then(function () { done++; }, function () { bad++; }).then(next);
+    };
+    next();
   }
   function xhrUpload(url, body, bar, msg) {
     return new Promise(function (resolve, reject) {
@@ -859,6 +1094,86 @@
     state.data.progress.last = { id: id, at: Date.now() };
     if (opts.room) toast('Netplay ist experimentell. Im Spiel auf das Globus-Symbol tippen und den Raum „' + opts.room + '“ wählen.');
   }
+  /* Spiele auf dem Gerät behalten (9.7): Cache-API pro Konto, Nachfrage beim Server mit If-None-Match.
+     Der Server prüft dabei Anmeldung, Freigabe und Spielzeit; nur bei 304 kommt das Spiel aus dem Speicher des Geräts.
+     Ohne Cache-API (kein HTTPS, privates Fenster) lädt RetroHub wie bisher bei jedem Start. */
+  var GC = {
+    LIMITS: [512, 2048, 5120],
+    ok: function () { return !!(window.caches && window.isSecureContext && state.me); },
+    on: function () { return GC.ok() && local.get('gameCache', 'keep') !== 'off'; },
+    limit: function () { var l = Number(local.get('gameCacheMB', 2048)); return (GC.LIMITS.indexOf(l) >= 0 ? l : 2048) * 1048576; },
+    name: function (uid) { return 'rh-games-' + (uid || state.me.id); },
+    url: function (gid) { return '/api/library/' + gid + '/data'; },
+    meta: function () { var m = local.get('gc.' + state.me.id, {}); return m && typeof m === 'object' ? m : {}; },
+    saveMeta: function (m) { local.set('gc.' + state.me.id, m); },
+    sum: function (m) { return Object.keys(m).reduce(function (a, k) { return a + (m[k].size || 0); }, 0); },
+    read: function (r, onProgress) {
+      var total = Number(r.headers.get('Content-Length')) || 0; if (!r.body || !r.body.getReader) return r.arrayBuffer();
+      var reader = r.body.getReader(), chunks = [], got = 0;
+      return (function pump() { return reader.read().then(function (x) { if (x.done) { var out = new Uint8Array(got), o = 0; chunks.forEach(function (c) { out.set(c, o); o += c.length; }); return out.buffer; } chunks.push(x.value); got += x.value.length; if (onProgress) onProgress(got, total); return pump(); }); }());
+    },
+    load: function (g, onProgress) {
+      var key = GC.url(g.gid), cacheP = GC.on() ? caches.open(GC.name()).catch(function () { return null; }) : Promise.resolve(null);
+      return cacheP.then(function (cache) {
+        return (cache ? cache.match(key).catch(function () { return null; }) : Promise.resolve(null)).then(function (hit) {
+          var h = {}; if (hit && hit.headers.get('ETag')) h['If-None-Match'] = hit.headers.get('ETag');
+          return fetch(key, { credentials: 'same-origin', cache: 'no-store', headers: h }).then(function (r) {
+            if (r.status === 304 && hit) {
+              var m = GC.meta(); if (m[g.gid]) { m[g.gid].at = Date.now(); GC.saveMeta(m); }
+              return hit.arrayBuffer().then(function (data) { return { data: data, name: decodeURIComponent(hit.headers.get('X-Game-File') || 'spiel'), cached: true }; });
+            }
+            if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'Spiel konnte nicht geladen werden (' + r.status + ')'); });
+            var name = r.headers.get('X-Game-File') || 'spiel', tag = r.headers.get('ETag');
+            return GC.read(r, onProgress).then(function (data) {
+              if (cache && tag && data.byteLength <= GC.limit()) GC.put(cache, g, data, tag, name);
+              return { data: data, name: decodeURIComponent(name), cached: false };
+            });
+          });
+        });
+      });
+    },
+    // Im Hintergrund speichern; was am längsten nicht gespielt wurde, fällt zuerst heraus
+    put: function (cache, g, data, tag, name) {
+      // Kopie sofort anlegen: die App übergibt den Puffer gleich danach an den Emulator (danach ist er leer)
+      var resp = new Response(data, { headers: { 'Content-Type': 'application/octet-stream', ETag: tag, 'X-Game-File': name } }), size = data.byteLength;
+      var m = GC.meta(), lim = GC.limit(); delete m[g.gid];
+      var order = Object.keys(m).sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); }), total = GC.sum(m), drop = [];
+      while (order.length && total + size > lim) { var k = order.shift(); total -= m[k].size || 0; drop.push(k); delete m[k]; }
+      if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () { /* egal */ });
+      Promise.all(drop.map(function (k) { return cache.delete(GC.url(k)); })).then(function () {
+        return cache.put(GC.url(g.gid), resp);
+      }).then(function () { m[g.gid] = { size: size, at: Date.now(), title: g.title }; GC.saveMeta(m); renderGc(); }, function () { GC.saveMeta(m); /* Speicher voll: dann eben nicht behalten */ });
+    },
+    trim: function () { var m = GC.meta(), lim = GC.limit(), order = Object.keys(m).sort(function (a, b) { return (m[a].at || 0) - (m[b].at || 0); }), drop = []; while (order.length && GC.sum(m) > lim) { var k = order.shift(); drop.push(k); delete m[k]; } GC.saveMeta(m); return drop.length && GC.ok() ? caches.open(GC.name()).then(function (c) { return Promise.all(drop.map(function (k) { return c.delete(GC.url(k)); })); }) : Promise.resolve(); },
+    remove: function (gid) { var m = GC.meta(); delete m[gid]; GC.saveMeta(m); return GC.ok() ? caches.open(GC.name()).then(function (c) { return c.delete(GC.url(gid)); }) : Promise.resolve(); },
+    clear: function (uid) { uid = uid || (state.me && state.me.id); if (!uid) return Promise.resolve(); local.set('gc.' + uid, {}); return window.caches ? caches.delete(GC.name(uid)).catch(function () { /* egal */ }) : Promise.resolve(); }
+  };
+  function gcHTML() {
+    if (!GC.ok()) return '<p class="muted">Auf diesem Gerät nicht verfügbar: Spiele behalten geht nur über HTTPS mit gültigem Zertifikat und nicht in privaten Fenstern. RetroHub lädt Spiele dann bei jedem Start neu.</p>';
+    var m = GC.meta(), ids = Object.keys(m).sort(function (a, b) { return (m[b].at || 0) - (m[a].at || 0); }), used = GC.sum(m), lim = GC.limit(), keep = local.get('gameCache', 'keep') !== 'off';
+    return '<fieldset class="field"><legend>Spiele auf diesem Gerät behalten</legend>' +
+      '<label class="check"><input type="radio" name="gamecache" value="keep"' + (keep ? ' checked' : '') + '> Zuletzt gespielte Spiele behalten</label>' +
+      '<label class="check"><input type="radio" name="gamecache" value="off"' + (keep ? '' : ' checked') + '> Nichts behalten (für fremde oder geteilte Geräte)</label></fieldset>' +
+      (keep ? '<label class="field" for="gc-limit">Höchstens<select id="gc-limit">' + GC.LIMITS.map(function (l) { return '<option value="' + l + '"' + (l * 1048576 === lim ? ' selected' : '') + '>' + (l >= 1024 ? l / 1024 + ' GB' : l + ' MB') + '</option>'; }).join('') + '</select></label>' +
+        '<div class="gc-use"><span>Belegt</span><progress max="' + lim + '" value="' + Math.min(used, lim) + '" aria-label="Belegter Speicher"></progress><b>' + esc(fmtSize(used)) + ' von ' + esc(fmtSize(lim)) + '</b></div>' : '') +
+      (ids.length ? '<ul class="list">' + ids.map(function (id) { return '<li class="person"><span class="grow">' + esc(m[id].title || ('Spiel ' + id)) + ' <span class="muted">' + esc(fmtSize(m[id].size)) + '</span></span><button class="btn small secondary" type="button" data-gc-del="' + esc(id) + '" aria-label="' + esc(m[id].title || 'Spiel') + ' vom Gerät entfernen">Entfernen</button></li>'; }).join('') + '</ul>' +
+        '<div class="row"><button class="btn secondary" type="button" data-action="gc-clear">Alles von diesem Gerät löschen</button></div>' : (keep ? '<p class="muted">Noch keine Spiele auf diesem Gerät.</p>' : '')) +
+      '<p class="muted small">Der Server prüft bei jedem Start, ob sich das Spiel geändert hat und ob gespielt werden darf. Beim Abmelden wird der Speicher geleert.</p>';
+  }
+  /* RetroHub als App (9.7): Installation über das Angebot des Browsers (beforeinstallprompt), auf iOS nur als Hinweis */
+  var installPrompt = null;
+  function standalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
+  function appHTML() {
+    if (standalone()) return '<p class="muted">RetroHub läuft gerade als App.</p>';
+    if (installPrompt) return '<p class="muted">Mit eigenem Symbol auf dem Startbildschirm, im Vollbild ohne Adressleiste.</p><div class="row"><button class="btn secondary" type="button" data-action="app-install">RetroHub als App installieren</button></div>';
+    if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) return '<p class="muted">Auf iPhone und iPad: in Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“.</p>';
+    return '<p class="muted">Dein Browser bietet die Installation gerade nicht an. Das geht in Chrome, Edge und auf Android, und nur über HTTPS mit gültigem Zertifikat.</p>';
+  }
+  function renderApp() { var b = $('#st-app'); if (b) b.innerHTML = appHTML(); }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installPrompt = e; renderApp(); });
+  window.addEventListener('appinstalled', function () { installPrompt = null; renderApp(); toast('RetroHub ist installiert'); });
+  if ('serviceWorker' in navigator && window.isSecureContext && window.top === window) navigator.serviceWorker.register('/sw.js').catch(function () { /* ohne App-Funktionen weiter */ });
+  function renderGc() { var b = $('#st-gc-box'); if (b) b.innerHTML = gcHTML(); }
   function startEjs(g, stage, opts) {
     var sid = session, s = SYS[g.system];
     stage.innerHTML = '<div class="emu-wrap"><p class="status-line" id="emu-status" aria-live="polite">Spiel wird geladen …</p></div>';
@@ -866,18 +1181,15 @@
     sid.game = { ejs: true, key: skey, gid: g.gid, system: g.system, core: fast ? s.altCore : s.core, threads: !!s.threads, title: g.title, frame: null, started: false, destroy: function () {} };
     var status = $('#emu-status'), fileName = 'spiel';
     Promise.all([
-      fetch('/api/library/' + g.gid + '/data', { credentials: 'same-origin' }).then(function (r) {
-        if (!r.ok) throw new Error('Spiel konnte nicht geladen werden (' + r.status + ')');
-        fileName = decodeURIComponent(r.headers.get('X-Game-File') || 'spiel');
-        var total = Number(r.headers.get('Content-Length')) || 0; if (!r.body || !r.body.getReader) return r.arrayBuffer();
-        var reader = r.body.getReader(), chunks = [], got = 0;
-        return (function pump() { return reader.read().then(function (x) { if (x.done) { var out = new Uint8Array(got), o = 0; chunks.forEach(function (c) { out.set(c, o); o += c.length; }); return out.buffer; } chunks.push(x.value); got += x.value.length; if (status) status.textContent = 'Spiel wird geladen … ' + fmtSize(got) + (total ? ' von ' + fmtSize(total) : ''); return pump(); }); }());
+      GC.load(g, function (got, total) { if (status) status.textContent = 'Spiel wird geladen … ' + fmtSize(got) + (total ? ' von ' + fmtSize(total) : ''); }).then(function (x) {
+        fileName = x.name; if (x.cached && status) status.textContent = 'Spiel vom Gerät geladen (' + fmtSize(x.data.byteLength) + ')'; return x.data;
       }),
       api('GET', '/api/saves/' + skey).catch(function () { return { saves: [] }; }),
-      s.biosInstalled ? fetchBin('/api/bios/' + g.system).catch(function () { return null; }) : Promise.resolve(null)
+      s.biosInstalled ? fetchBin('/api/bios/' + g.system).catch(function () { return null; }) : Promise.resolve(null),
+      api('GET', '/api/me/controls/' + sid.game.core).catch(function () { return { controls: null }; })
     ]).then(function (res) {
       if (session !== sid) return;
-      sid.game.rom = res[0]; sid.game.fileName = fileName; sid.game.bios = res[2];
+      sid.game.rom = res[0]; sid.game.fileName = fileName; sid.game.bios = res[2]; sid.game.controls = res[3].controls || null;
       var auto = res[1].saves.filter(function (x) { return x.slot === 'auto' && x.kind === 'bin'; })[0], sram = res[1].saves.filter(function (x) { return x.slot === 'sram'; })[0];
       var go = function (withState) {
         Promise.all([withState ? fetchBin('/api/saves/' + skey + '/auto/bin') : Promise.resolve(null), sram ? fetchBin('/api/saves/' + skey + '/sram/bin').catch(function () { return null; }) : Promise.resolve(null)]).then(function (b) {
@@ -900,10 +1212,14 @@
     var m = e.data || {}, sg = session.game;
     if (m.rh === 'ready') {
       var tr = [sg.rom].concat(sg.bootState ? [sg.bootState] : [], sg.bootSram ? [sg.bootSram] : [], sg.bios ? [sg.bios] : []);
-      f.contentWindow.postMessage({ rh: 'start', core: sg.core, threads: sg.threads, netplay: true, rom: sg.rom, fileName: sg.fileName, gameId: sg.gid, state: sg.bootState || null, sram: sg.bootSram || null, bios: sg.bios || null }, gameOrigin(), tr);
+      f.contentWindow.postMessage({ rh: 'start', core: sg.core, threads: sg.threads, netplay: true, rom: sg.rom, fileName: sg.fileName, gameId: sg.gid, state: sg.bootState || null, sram: sg.bootSram || null, bios: sg.bios || null, controls: sg.controls, owner: state.me.id }, gameOrigin(), tr);
       sg.rom = null; sg.bootState = null; sg.bootSram = null; sg.bios = null;
     } else if (m.rh === 'started') { sg.started = true; clearInterval(session.tickTimer); session.tickTimer = setInterval(playTick, 60000); playTick(); var st = $('#emu-status'); if (st) st.hidden = true; try { f.focus(); } catch (x) { /* fremder Ursprung */ } }
     else if (m.rh === 'slow') { var ss = SYS[sg.system]; if (ss && ss.altCore && ss.altReady && sg.core === ss.core && !sg.slowHint) { sg.slowHint = true; toast('Läuft das Spiel ruckelig? Im Spieldetail kannst du „Schnell“ wählen.'); } }
+    else if (m.rh === 'controls' && m.core === sg.core && m.controls && typeof m.controls === 'object') {
+      clearTimeout(sg.ctlTimer); var cc = m.controls;
+      sg.ctlTimer = setTimeout(function () { api('PUT', '/api/me/controls/' + sg.core, { controls: cc }).then(function () { if (!sg.ctlToast) { sg.ctlToast = true; toast('Tastenbelegung in deinem Konto gespeichert'); } }, function () { return null; }); }, 800);
+    }
     else if (m.rh === 'error') { var s2 = $('#emu-status'); if (s2) { s2.hidden = false; s2.textContent = m.message; } toast(m.message); }
     else if (m.rh === 'reply' && ejsReq[m.id]) { var r = ejsReq[m.id]; delete ejsReq[m.id]; if (m.error) r.rej(new Error(m.error)); else r.res(m); }
   });
@@ -939,9 +1255,28 @@
           return '<li class="person">' + (x && x.thumb ? '<img class="save-thumb" src="' + esc(x.thumb) + '" alt="">' : '<span class="save-thumb empty" aria-hidden="true"></span>') + '<span class="grow"><b>' + SLOT_NAMES[sl] + '</b><br><span class="muted">' + (x ? esc(fmtTime(x.at)) : 'leer') + '</span></span><span class="row">' +
             (sl !== 'auto' ? '<button class="btn small" type="button" data-slot-save="' + sl + '">Speichern</button>' : '') +
             (x ? '<button class="btn small secondary" type="button" data-slot-load="' + sl + '">Laden</button><button class="btn small secondary" type="button" data-slot-del="' + sl + '" aria-label="' + SLOT_NAMES[sl] + ' löschen">Löschen</button>' : '') + '</span></li>';
-        }).join('') + '</ul><p class="muted">Beim Beenden wird automatisch gespeichert. Spielstände liegen auf dem Server und gehören zu deinem Konto.</p>';
+        }).join('') + '</ul><p class="muted">Beim Beenden wird automatisch gespeichert. Spielstände liegen auf dem Server und gehören zu deinem Konto.</p>' +
+        (state.me.role === 'admin' ? '<p class="row"><button class="btn small secondary" type="button" data-action="cover-shot">Bild als Cover verwenden</button><span class="muted">Nimmt das aktuelle Bild als Cover dieses Spiels.</span></p>' : '');
       var f = panel.querySelector('button'); if (f) f.focus();
     }, errToast);
+  }
+  // Cover aus dem Spiel (9.6, nur Admins): aktuelles Bild auf 16:9 zuschneiden, Pixelgrafik ganzzahlig vergrößern
+  function coverFromGame() {
+    var sg = session && session.game; if (!sg || !sg.started) return;
+    var btn = $('[data-action="cover-shot"]'); if (btn) btn.disabled = true;
+    var noImg = function () { var s = SYS[sg.system] || {}; return new Error('Kein Bild verfügbar' + (s.altCore && s.altReady && sg.core === s.core ? ' – mit dem Emulator „Schnell“ versuchen' : '')); };
+    ejsCall('cover').then(function (m) { return createImageBitmap(new Blob([m.png], { type: 'image/png' })); }, function () { throw noImg(); }).then(function (img) {
+      var w = img.width, h = img.height, cw = w, ch = Math.round(w * 9 / 16);
+      if (ch > h) { ch = h; cw = Math.round(h * 16 / 9); }
+      var probe = document.createElement('canvas'); probe.width = 32; probe.height = 18; var pc = probe.getContext('2d'); pc.drawImage(img, 0, 0, 32, 18);
+      var px = pc.getImageData(0, 0, 32, 18).data, bright = 0; for (var i = 0; i < px.length; i += 4) bright = Math.max(bright, px[i], px[i + 1], px[i + 2]);
+      if (bright < 12) throw noImg(); // schwarzes Bild: der Kern liefert keinen Inhalt
+      var k = Math.max(1, Math.floor(960 / cw)), c = document.createElement('canvas'); c.width = cw * k; c.height = ch * k;
+      var cx = c.getContext('2d'); cx.imageSmoothingEnabled = false; cx.drawImage(img, Math.round((w - cw) / 2), Math.round((h - ch) / 2), cw, ch, 0, 0, c.width, c.height);
+      return new Promise(function (res, rej) { c.toBlob(function (b) { if (b && b.size <= 2 * 1048576) res(b); else c.toBlob(function (j) { if (j) res(j); else rej(new Error('Bild konnte nicht erzeugt werden')); }, 'image/jpeg', 0.9); }, 'image/png'); });
+    }).then(function (blob) { return xhrUpload('/api/admin/library/' + sg.gid + '/cover', blob).then(function () { return uploadThumb(sg.gid, blob).catch(function () { /* großes Bild reicht notfalls */ }); }); })
+      .then(function () { toast('Cover gespeichert'); refreshCatalog(); }, errToast)
+      .then(function () { var b = $('[data-action="cover-shot"]'); if (b) b.disabled = false; });
   }
   function closeSavesPanel() { var p = $('#stage .nes-saves'); if (p) p.hidden = true; }
   function loadSavesList() {
@@ -1022,7 +1357,15 @@
     if (d.kidPw) { var pin = window.prompt('Neue PIN bzw. neues Passwort (mindestens 4 Zeichen):'); if (!pin) return; api('PATCH', '/api/children/' + d.kidPw, { password: pin }).then(function () { toast('PIN geändert'); }, errToast); return; }
     if (d.collRen) { var oc = state.collections.filter(function (c) { return c.id === d.collRen; })[0]; var nn = window.prompt('Neuer Name der Sammlung:', oc ? oc.name : ''); if (!nn) return; api('PATCH', '/api/admin/collections/' + d.collRen, { name: nn }).then(function () { toast('Umbenannt'); refreshCatalog().then(renderAdminGames); }, errToast); return; }
     if (d.collDel) { if (!window.confirm('Sammlung löschen? Die Spiele bleiben erhalten.')) return; api('DELETE', '/api/admin/collections/' + d.collDel).then(function () { toast('Sammlung gelöscht'); refreshCatalog().then(renderAdminGames); }, errToast); return; }
-    if (a === 'timeup-close') { var tu = document.getElementById('timeup'); if (tu) tu.close(); go('home'); return; }
+    if (d.pruneUid) { pruneSaves({ uid: d.pruneUid, game: d.pruneGame }, d.pruneInfo); return; }
+    if (d.gcDel) { GC.remove(d.gcDel).then(function () { toast('Vom Gerät entfernt'); renderGc(); }); return; }
+    if (d.action === 'timeup-close') { var tu = document.getElementById('timeup'); if (tu) tu.close(); go('home'); return; }
+    if (d.hist) {
+      var hb = document.getElementById('hist-' + d.hist), tog = t.hasAttribute('aria-expanded');
+      if (tog && hb && !hb.hidden) { hb.hidden = true; t.setAttribute('aria-expanded', 'false'); return; }
+      if (tog) t.setAttribute('aria-expanded', 'true'); if (d.histDays === 'w') loadWeek(d.hist, Math.min(7, Math.max(0, Number(d.histOff) || 0))); else loadHist(d.hist, Number(d.histDays) === 30 ? 30 : 7); return;
+    }
+    if (d.ctlReset) { if (!window.confirm(d.ctlReset === 'alle' ? 'Alle eigenen Tastenbelegungen zurücksetzen?' : 'Tastenbelegung zurücksetzen?')) return; api('DELETE', '/api/me/controls/' + d.ctlReset).then(function () { toast('Standardbelegung gilt wieder'); loadControls(); }, errToast); return; }
     if (d.kidExtend) { api('POST', '/api/children/' + d.kidExtend + '/playtime', { minutes: 15 }).then(function () { toast('15 Minuten für heute dazugegeben'); loadKids(); }, errToast); return; }
     if (d.kidDel) { if (!window.confirm('Kinderprofil mit allen Spielständen löschen?')) return; api('DELETE', '/api/children/' + d.kidDel).then(function () { toast('Kinderprofil gelöscht'); loadKids(); }, errToast); return; }
     if (d.adminRole) { api('PATCH', '/api/admin/users/' + d.adminRole, { role: d.role }).then(function () { toast('Rolle geändert'); loadAdminUsers(); loadAudit(); }, errToast); return; }
@@ -1036,10 +1379,21 @@
     if (a === 'close-detail') closeDetail();
     else if (a === 'reset-filters') resetFilters();
     else if (a === 'auth-switch') { authMode = authMode === 'login' ? 'register' : 'login'; RENDER.anmelden(); }
-    else if (a === 'logout') api('POST', '/api/logout', {}).then(function () { loggedOut('Abgemeldet'); }, errToast);
+    else if (a === 'logout') { var lu = state.me && state.me.id; api('POST', '/api/logout', {}).then(function () { GC.clear(lu); loggedOut('Abgemeldet'); }, errToast); }
+    else if (a === 'app-install' && installPrompt) { var ip = installPrompt; installPrompt = null; ip.prompt(); (ip.userChoice || Promise.resolve({})).then(function () { renderApp(); }); }
+    else if (a === 'gc-clear') { if (!window.confirm('Alle gespeicherten Spiele von diesem Gerät löschen? Spielstände bleiben auf dem Server.')) return; GC.clear().then(function () { toast('Spiele von diesem Gerät gelöscht'); renderGc(); }); }
     else if (a === 'portal-login') api('POST', '/api/login/portal', {}).then(function (r) { loggedIn(r.user); }, errToast);
     else if (a === 't-delete') { if (window.confirm('Turnier löschen?')) api('DELETE', '/api/tournaments/' + d.id).then(function () { state.tournamentId = null; loadTournaments(); }, errToast); }
     else if (a === 'admin-refresh') loadAdmin();
+    else if (a === 'thumbs-make') makeMissingThumbs(t);
+    else if (a === 'prune-age') { var age = Number($('#stor-age').value); pruneSaves({ olderThanDays: age }, null); }
+    else if (a === 'sysupd-download') { t.disabled = true; t.textContent = 'Lade und prüfe …'; api('POST', '/api/admin/system-update/download', {}).then(sysUpdResult, function (e) { errToast(e); loadUpdate(); }); }
+    else if (a === 'sysupd-discard') api('DELETE', '/api/admin/system-update/pending').then(loadUpdate, errToast);
+    else if (a === 'sysupd-apply') { if (!window.confirm('RetroHub jetzt aktualisieren? Der Dienst startet dabei neu, laufende Spiele werden getrennt (vorher speichern).')) return; t.disabled = true; api('POST', '/api/admin/system-update/apply', { action: 'update' }).then(function () { loadUpdate(); }, errToast); }
+    else if (a === 'sysupd-rollback') { if (!window.confirm('Die vorherige Version wiederherstellen? Konten, Spielstände und Einstellungen bleiben, wie sie jetzt sind.')) return; api('POST', '/api/admin/system-update/apply', { action: 'rollback' }).then(function () { loadUpdate(); }, errToast); }
+    else if (a === 'update-check') { t.disabled = true; t.textContent = 'Suche …'; api('POST', '/api/admin/update-check', {}).then(function (s) { loadUpdate(); var x = $('[data-action="update-check"]'); if (x) x.focus(); toast(s.info.newer ? 'Neue Version ' + s.info.latest + ' verfügbar' : 'RetroHub ist aktuell'); loadAudit(); }, function (e) { errToast(e); loadUpdate(); }); }
+    else if (a === 'tv-exit') tvExit();
+    else if (a === 'cover-shot') coverFromGame();
     else if (a === 'couch-close') { RT.send({ t: 'couch.close' }); state.couch = null; state.couchId = null; renderCouchPanel(); }
     else if (a === 'couch-play') { if (state.couch) openPlayer('g' + state.couch.gameId, { couch: true }); }
     else if (a === 'couch-leave') { RT.send({ t: 'couch.leave' }); state.myCouch = null; renderControllerPanel(); }
@@ -1068,7 +1422,16 @@
     }
 
     if (t.name === 'theme') { state.theme = t.value; local.set('theme', state.theme); applyTheme(); toast('Farbschema gespeichert'); return; }
+    if (t.name === 'tvmode') { state.tvMode = t.value; local.set('tvMode', t.value); state.tvExit = false; toast(t.value === 'auto' ? 'Fernseher-Modus startet mit dem Gamepad' : t.value === 'always' ? 'RetroHub startet in der Fernseher-Ansicht' : 'Fernseher-Modus nur über den Knopf'); return; }
     if (t.id === 'st-motion') { state.reduceMotion = t.checked; local.set('reduceMotion', t.checked); applyTheme(); toast(t.checked ? 'Bewegungen reduziert' : 'Bewegungen normal'); return; }
+    if (t.name === 'gamecache') { local.set('gameCache', t.value); (t.value === 'off' ? GC.clear() : Promise.resolve()).then(renderGc); toast(t.value === 'off' ? 'Spiele werden nicht mehr behalten' : 'Zuletzt gespielte Spiele werden behalten'); return; }
+    if (t.id === 'gc-limit') { local.set('gameCacheMB', Number(t.value)); toast('Höchstens ' + t.selectedOptions[0].textContent + ' auf diesem Gerät'); GC.trim().then(renderGc); return; }
+    if (t.id === 'stor-sort') { storageSort = t.value; renderStorage(); var ss = $('#stor-sort'); if (ss) ss.focus(); return; }
+    if (t.id === 'sysupd-file' && t.files && t.files[0]) {
+      var sf = t.files[0]; t.value = '';
+      xhrUpload('/api/admin/system-update/upload', sf, $('#sysupd-progress'), null).then(sysUpdResult, errToast); return;
+    }
+    if (t.id === 'upd-auto') { api('PUT', '/api/admin/update', { auto: t.checked }).then(function () { toast(t.checked ? 'Wöchentliche Prüfung eingeschaltet' : 'Wöchentliche Prüfung ausgeschaltet'); loadAudit(); }, errToast); return; }
     if (t.name === 'registration') { api('PUT', '/api/admin/settings', { registration: t.value }).then(function () { toast(t.value === 'open' ? 'Registrierung geöffnet' : 'Registrierung geschlossen'); loadAudit(); }, errToast); return; }
     if (t.id === 'restore-file' && t.files && t.files[0]) {
       if (!window.confirm('Alle aktuellen Server-Daten durch diese Sicherung ersetzen? Vorher wird automatisch eine Sicherung angelegt. Alle werden abgemeldet.')) { t.value = ''; return; }
@@ -1098,7 +1461,7 @@
     if (f.id === 'coll-form') { var cn = $('#coll-name').value.trim(); if (!cn) { toast('Bitte einen Namen eingeben'); return; } api('POST', '/api/admin/collections', { name: cn }).then(function () { toast('Sammlung angelegt'); refreshCatalog().then(function () { renderAdminGames(); var i = $('#coll-name'); if (i) { i.value = ''; i.focus(); } }); }, errToast); return; }
     if (f.id === 'cover-form') {
       var cg = Number(f.dataset.gid), cf = $('#ed-c').files[0]; if (!cf) { toast('Bitte ein Bild auswählen'); return; }
-      xhrUpload('/api/admin/library/' + cg + '/cover', cf).then(function () { toast('Cover gespeichert'); refreshCatalog().then(function () { renderAdminGames(); renderEdit(cg); }); }, errToast); return;
+      xhrUpload('/api/admin/library/' + cg + '/cover', cf).then(function () { return uploadThumb(cg, cf).catch(function () { /* großes Bild reicht notfalls */ }); }).then(function () { toast('Cover gespeichert'); refreshCatalog().then(function () { renderAdminGames(); renderEdit(cg); }); }, errToast); return;
     }
     if (f.id === 'merge-form') {
       var mg = Number(f.dataset.gid), from = Number($('#ed-m').value), fromT = GAME['g' + from] ? GAME['g' + from].title : '';
@@ -1148,6 +1511,7 @@
 
   /* ---------- Start ---------- */
   applyTheme();
+  if (window.RetroHubTV) window.RetroHubTV.init(tvHooks());
   api('GET', '/api/session').then(function (s) {
     applySession(s);
     if (s.user) loggedIn(s.user); else { applyProfile(); route(false); }

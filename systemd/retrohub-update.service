@@ -1,0 +1,10 @@
+[Unit]
+Description=RetroHub aus der Oberfläche aktualisieren (prüft das Paket erneut, root)
+After=network.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /usr/local/lib/retrohub/update.js run
+TimeoutStartSec=1200
+# Nicht neu starten, wenn setup-in-ct.sh Units neu lädt; Ergebnis steht in /var/lib/retrohub-update/status.json
+KillMode=process

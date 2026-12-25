@@ -6,7 +6,7 @@ const path = require('path');
 const EMPTY = () => ({
   schema: 1, settings: { registration: 'closed', createdAt: new Date().toISOString() },
   users: {}, sessions: {}, favorites: {}, progress: {}, stats: {}, friendships: [],
-  messages: {}, notifications: {}, tournaments: [], audit: [], roms: {}, romsHidden: []
+  messages: {}, notifications: {}, tournaments: [], audit: [], roms: {}, romsHidden: [], controls: {}, playHistory: {}
 });
 
 class Store {

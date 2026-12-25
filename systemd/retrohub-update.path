@@ -1,0 +1,9 @@
+[Unit]
+Description=RetroHub: Auftrag zur Aktualisierung aus der Oberfläche
+
+[Path]
+PathExists=/var/lib/retrohub/updates/request
+Unit=retrohub-update.service
+
+[Install]
+WantedBy=multi-user.target

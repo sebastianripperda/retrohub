@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 9.5.1 ist installiert.
+RetroHub 9.8.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
@@ -166,6 +166,10 @@ Wichtig dabei:
 ## 8. Spielen, Couch-Modus und Netplay
 
 **Spielzeit für Kinder:** Unter *Profil → Kinderprofile* legst du je Kind die Spielzeit pro Tag, die erlaubten Uhrzeiten und einen Zuschlag am Wochenende fest. Gezählt wird nur, während ein Spiel läuft; fünf und eine Minute vor dem Ende erscheint ein Hinweis, danach wird automatisch gespeichert. Verlängern geht im Eltern-Konto („Heute +15 Min.“) oder am Gerät des Kindes mit dem Passwort eines Elternteils. Der Tag beginnt um Mitternacht (Zeitzone `RETROHUB_TZ`, Standard `Europe/Berlin`).
+
+**Als App und schneller Spielstart (ab 9.7):** RetroHub lässt sich unter *Einstellungen → Darstellung* als App installieren, und zuletzt gespielte Spiele bleiben auf dem Gerät (*Einstellungen → Auf diesem Gerät*). Beides verlangt der Browser nur über HTTPS mit einem Zertifikat, dem das Gerät vertraut – also über einen Reverse-Proxy mit gültigem Zertifikat oder nach Installation der RetroHub-CA auf dem Gerät. Über reines HTTP funktioniert RetroHub wie bisher, lädt Spiele aber bei jedem Start neu.
+
+**Updates und Speicherplatz:** Unter *Administration → Updates* prüft RetroHub auf Knopfdruck, ob es eine neuere Version gibt (nur eine Anfrage an GitHub mit der Versionsnummer; wöchentlich automatisch nur, wenn du es einschaltest). Ab 9.8 spielst du es dort auch ein: „herunterladen und prüfen“, dann „Jetzt einspielen“. RetroHub sichert vorher den bisherigen Stand und kehrt bei einem Fehlstart automatisch zurück; „Vorherige Version wiederherstellen“ geht danach jederzeit. Einmalig – und bei Versionen, die den Container selbst ändern – bleibt `./install.sh --update` auf dem Proxmox-Host der Weg. Unter *Administration → Speicherplatz* siehst du, wie viel Platz Spieldateien und Spielstände belegen, und kannst alte Spielstände aufräumen; sie liegen danach noch 14 Tage im Papierkorb unter `/var/lib/retrohub/data/saves-papierkorb/`.
 
 **Schwache Geräte:** Bei Nintendo DS, Nintendo 64 und den Sega-Systemen lässt sich im Spieldetail „Schnell“ wählen. Die Wahl gilt für das jeweilige Gerät; Spielstände sind zwischen „Genau“ und „Schnell“ getrennt.
 

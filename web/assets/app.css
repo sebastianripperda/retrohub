@@ -1,4 +1,4 @@
-/* RetroHub 9.5.1 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
+/* RetroHub 9.8.0 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
    maßgeblich für das Aussehen ist zuletzt die Schicht „Statuslicht“ (9.3.0). Überschriebene Angaben wurden in 9.4.0 entfernt. */
 
 :root{
@@ -598,3 +598,86 @@ h1{font-size:clamp(1.6rem,1.3rem + 1.2vw,2.05rem);font-weight:700}
 #timeup{max-width:min(92vw,460px);border:0;padding:0;background:transparent}
 #timeup .sheet{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
 #timeup::backdrop{background:rgba(5,8,12,.72)}
+
+/* ===================== 9.6: Fernseher-Modus, Spielzeit-Verlauf ===================== */
+body.tv .sidebar,body.tv .topbar,body.tv .bottomnav{display:none}
+body.tv .app{display:block}
+body.tv #main{max-width:none;padding:28px 48px 40px}
+.tv-top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin-bottom:12px}
+.tv-user{display:flex;align-items:center;gap:10px;font-size:1.2rem;font-weight:700}
+.tv-user .muted{font-weight:500;font-size:1rem}
+.tv-row-title{font-size:1.35rem;margin:22px 0 10px}
+.tv-row{list-style:none;margin:0 -14px;padding:14px 14px 20px;display:flex;gap:18px;overflow-x:auto;scroll-padding:0 48px;scrollbar-width:thin}
+.tv-row li{flex:none}
+.tv-card{display:flex;flex-direction:column;width:220px;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--surface);text-align:left;cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
+.tv-card.big{width:320px}
+.tv-card .cart-label{margin-bottom:10px;border-radius:10px}
+.tv-card.dim{opacity:.55}
+.tv-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.tv-meta b{font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-meta span{color:var(--muted);font-size:.9rem}
+.tv-card:focus-visible,.tv-card:focus{outline:4px solid var(--focus);outline-offset:4px;transform:scale(1.05);box-shadow:var(--shadow)}
+body.tv .btn:focus-visible,body.tv a:focus-visible,body.tv input:focus-visible,body.tv select:focus-visible{outline:4px solid var(--focus);outline-offset:3px}
+.tv-hints{display:flex;flex-wrap:wrap;gap:22px;align-items:center;margin:26px 0 0;max-width:none;color:var(--text)}
+.tv-hints span{display:inline-flex;align-items:center;gap:8px}
+.pad{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;font-style:normal;font-weight:800;font-size:.85rem;background:var(--surface-3);border:1px solid var(--line)}
+.pad.a{background:#2E7D4F;color:#fff}.pad.b{background:#B3362B;color:#fff}.pad.y{background:#C9A227;color:#1A1A1A}
+body.tv #detail .sheet{width:min(860px,calc(100vw - 48px));font-size:1.1rem}
+body.tv #detail [data-play]{min-height:56px;padding:0 32px;font-size:1.15rem}
+@media (prefers-reduced-motion:reduce){.tv-card{transition:none}.tv-card:focus{transform:none}}
+html[data-motion="reduce"] .tv-card{transition:none}html[data-motion="reduce"] .tv-card:focus{transform:none}
+
+.kid-hist{flex-basis:100%;width:100%}
+.hist{margin-top:6px;background:var(--surface)}
+.hist .section-head{flex-wrap:wrap;gap:8px}
+.bars{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px;align-items:end;height:150px;margin:10px 0 14px;padding-bottom:20px}
+.bars.many{gap:3px}
+.bars>div{position:relative;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.bars .bar{display:block;width:100%;max-width:38px;min-height:2px;border-radius:6px 6px 2px 2px;background:var(--accent);opacity:.85}
+.bars .bar.warnbar{background:rgb(var(--warn-rgb));opacity:1}
+.bars .lim{position:absolute;left:-4px;right:-4px;height:0;border-top:2px dashed var(--muted)}
+.bars small{position:absolute;bottom:-20px;font-size:.75rem;color:var(--muted)}
+.hist .kv{margin-bottom:14px}
+.list-mini{display:grid;grid-template-columns:1fr max-content;gap:4px 14px;margin:0 0 10px}
+.list-mini b{text-align:right}
+.small{font-size:.9rem}
+
+/* 9.7 – Hinweis auf neue Versionen */
+.update-new{margin:0;padding:10px 12px;border-radius:10px;border:1px solid var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.update-notes summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.update-notes pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto;margin:0;padding:10px;border-radius:8px;background:var(--bg);font-size:.85rem}
+#ad-update{display:grid;gap:12px}#ad-update p{margin:0}#ad-update .check{margin:0}
+.note-line{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--surface-2)}
+.gc-use{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}.gc-use progress{width:100%;height:12px}
+/* 9.7 – Seite „nicht erreichbar“ (Service Worker) und App-Installation */
+.offline-page{max-width:560px;min-height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:16px}
+.offline-page h1{margin:0}.offline-page p{margin:0;color:var(--muted)}
+/* 9.7 – Wochenbericht */
+.week-cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.week-cards>div{display:grid;gap:2px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--surface-2);min-width:0}
+.week-cards b{font-size:1.15rem;overflow-wrap:anywhere}
+.week-range{min-width:9.5em;text-align:center}
+.bars .future{opacity:.35}
+@media (max-width:700px){.week-cards{grid-template-columns:1fr}}
+.hist [data-hist-off]{min-width:44px;min-height:44px}
+/* 9.7 – Speicherplatz */
+.meter{display:flex;height:14px;border-radius:99px;overflow:hidden;background:var(--surface-3,var(--surface-2));border:1px solid var(--line)}
+.meter span{display:block;height:100%}
+.m1{background:var(--ok)}.m2{background:var(--focus)}.m3{background:var(--warn)}.m4{background:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:.9rem;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+table.tbl{width:100%;border-collapse:collapse;font-size:.92rem}
+table.tbl th,table.tbl td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+table.tbl th{background:var(--surface-2);font-weight:600}
+table.tbl .n{text-align:right;font-variant-numeric:tabular-nums}
+#ad-storage .btn.small{min-height:40px}
+#ad-storage .table-wrap{position:relative}
+/* 9.8 – Update aus der Oberfläche */
+ul.checks,ol.steps{margin:0;padding-left:0;list-style:none;display:grid;gap:6px}
+ul.checks li,ol.steps li{padding-left:24px;position:relative}
+ul.checks li::before,ol.steps li::before{position:absolute;left:0;top:0;font-weight:700}
+ul.checks li.ok::before,ol.steps li.done::before{content:"✓";color:var(--ok)}
+ul.checks li.bad::before,ol.steps li.bad::before{content:"✕";color:var(--danger)}
+ol.steps li.run::before{content:"…";color:var(--muted)}
+.upd-pending,.upd-steps{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+.upd-pending p,.upd-steps p{margin:0}

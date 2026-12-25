@@ -1,5 +1,46 @@
 # Änderungsprotokoll
 
+## 9.8.0
+
+### Neu
+- **Update aus der Oberfläche:** Unter Administration → Updates lädt RetroHub die gemeldete neue Version von GitHub (oder du lädst ein Paket `.rhpkg` hoch), prüft Signatur, Version und Inhalt und spielt es auf Knopfdruck ein. Vorher wird der bisherige Stand gesichert; startet die neue Version nicht, kehrt RetroHub automatisch zurück. „Vorherige Version wiederherstellen“ geht danach jederzeit, Konten und Spielstände bleiben dabei, wie sie sind.
+- Der Server selbst spielt nichts ein: Er legt nur Paket und Auftrag ab. Ein eigener systemd-Dienst prüft als root die Signatur erneut und führt dieselbe Einrichtung aus wie `install.sh --update`. Pakete, die Änderungen am Container brauchen, werden abgelehnt – dafür bleibt der Installer.
+- Releases enthalten zusätzlich `RetroHub-vX.Y.Z.rhpkg`, signiert mit Ed25519. Der öffentliche Schlüssel liegt in `lib/update-pubkey.pem`.
+
+### Hinweis
+- Einmalig nötig: 9.8.0 mit `./install.sh --update` auf dem Proxmox-Host einspielen. Ab dann gehen Updates auch aus der Oberfläche.
+
+
+## 9.7.0
+
+### Neu
+- **Schneller Spielstart:** Zuletzt gespielte Spiele bleiben auf dem Gerät (Standard bis 2 GB, wählbar 512 MB bis 5 GB, oder „Nichts behalten“). Beim nächsten Start fragt RetroHub den Server nur, ob sich das Spiel geändert hat; Anmeldung, Altersfreigabe und Spielzeit prüft der Server dabei wie immer. Übersicht und Löschen unter Einstellungen → Auf diesem Gerät; Abmelden leert den Speicher. Braucht HTTPS mit gültigem Zertifikat.
+- **RetroHub als App:** Auf Android, in Chrome und Edge lässt sich RetroHub installieren (Einstellungen → Darstellung) und startet dann im Vollbild mit eigenem Symbol; auf iPhone/iPad über „Zum Home-Bildschirm“. Ist der Server nicht erreichbar, erscheint eine eigene Seite mit „Erneut versuchen“.
+- **Wochenbericht für Eltern:** Im Verlauf eines Kinderprofils gibt es die Ansicht „Woche“ (Montag bis Sonntag) mit Spielzeit, Vergleich zur Vorwoche, Überschreitungen der Tagesgrenze, Verlängerungen und den meistgespielten Spielen; bis 7 Wochen zurück. `/api/portal/summary` nennt zusätzlich die häufig gespielten Spiele der Woche.
+- **Speicherplatz:** Neue Übersicht in der Administration mit Spieldateien, Spielständen, Covern, Sicherungen und freiem Platz sowie einer Liste je Person und Spiel. „Alte löschen“ entfernt ältere Speicherplätze und behält automatischen Stand, SRAM und den neuesten Platz; außerdem lassen sich Spielstände löschen, die älter als 6 Monate, 1 oder 2 Jahre sind. Nur auf Knopfdruck, mit Rückfrage; gelöschte Spielstände liegen 14 Tage im Papierkorb.
+- **Hinweis auf neue Versionen:** Administration → Updates prüft auf Knopfdruck, ob es auf GitHub eine neuere Version gibt, und zeigt Änderungstext und Link. Eine wöchentliche Prüfung lässt sich einschalten (Standard aus). Gesendet wird nur eine Anfrage mit der Versionsnummer; Repo per `RETROHUB_UPDATE_REPO` einstellbar.
+- **Cover-Vorschaubilder:** Beim Speichern eines Covers erzeugt der Browser ein kleines Vorschaubild (640 px, WebP), das die Bibliothek lädt. Für vorhandene Cover gibt es den Knopf „Vorschaubilder erzeugen“.
+
+### Geändert
+- Spieldaten kommen nicht mehr eine Stunde ungeprüft aus dem Browser-Zwischenspeicher. Dadurch greift die Spielzeit-Grenze auch beim erneuten Start sofort.
+- nginx komprimiert JavaScript, CSS, JSON und SVG (die App lädt rund 70 % weniger); Dateien der App bleiben bis zum nächsten Update im Browser.
+
+
+## 9.6.0
+
+### Neu
+- **Fernseher-Modus:** Ansicht mit großen Kacheln in Reihen (Weiterspielen, Favoriten, Sammlungen, Genres, alle Spiele), komplett mit dem Gamepad bedienbar: Steuerkreuz oder Stick bewegt den Fokus, A öffnet, B geht zurück, Y setzt einen Favoriten, Start springt ins Menü. Im Spiel führt Select + Start (eine halbe Sekunde halten) zurück zur Bibliothek und speichert dabei wie beim Schließen. Einstellung pro Gerät: „Automatisch“ (beim ersten Gamepad-Tastendruck auf großen Bildschirmen, Maus oder Touch beenden ihn wieder), „Immer“ oder „Nie“. Pfeiltasten funktionieren ebenso. Kinder sehen ihre Restzeit.
+- **Cover aus dem Spiel:** Admins übernehmen im Spiel unter „Spielstände“ das aktuelle Bild als Cover – auf 16:9 zugeschnitten, Pixelgrafik scharf vergrößert, ohne Download. Liefert der Emulator kein Bild, erscheint ein Hinweis (bei Nintendo 64 hilft „Schnell“).
+- **Spielzeit-Verlauf:** Eltern sehen je Kinderprofil unter „Verlauf“ die Minuten der letzten 7 oder 30 Tage mit Tagesgrenze, Überschreitungen, Verlängerungen und den meistgespielten Spielen; Kinder sehen ihren eigenen Verlauf im Profil. Gespeichert werden Minuten pro Tag und Spiel, 60 Tage lang; der Verlauf ist Teil der Sicherung.
+- **Tastenbelegung pro Person:** Wer im Emulator-Menü „Steuerung“ die Tasten ändert, bekommt diese Belegung pro System auf jedem Gerät. Übersicht und Zurücksetzen unter Einstellungen → Steuerung. Eine bisher nur im Browser gespeicherte Belegung wird beim ersten Start übernommen. Lautstärke und Bildfilter bleiben pro Gerät.
+
+### Behoben
+- „Zur Startseite“ im Hinweis „Für heute ist Schluss“ schloss den Dialog nicht.
+
+### Intern
+- Der Server ist in Module aufgeteilt (`server/lib/`), das Verhalten ist unverändert.
+
+
 ## 9.5.1
 
 ### Neu

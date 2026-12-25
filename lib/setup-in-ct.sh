@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RetroHub 9.5.1 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
+# RetroHub 9.8.0 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
 # Aufruf: setup-in-ct.sh <staging-verzeichnis>
 # Umgebungsvariablen: RH_VERSION, RH_TLS (0|1), RH_HOSTNAME, RH_ADDR, RH_FORCE_APT (0|1), RH_UNATTENDED (0|1),
 #                     RH_APT_PROXY, RH_GAMES (0|1), RH_GAMES_MIRROR,
@@ -200,6 +200,19 @@ else
   rm -f "${DROPIN}"
 fi
 proxy_env=(RETROHUB_REMOTE_USER=0); if [[ -n "${TRUSTED_PROXY}" ]]; then proxy_env=(RETROHUB_REMOTE_USER=1 RETROHUB_PORTAL_URL="${PORTAL_URL}" RETROHUB_PORTAL_NAME="${PORTAL_NAME}" RETROHUB_REMOTE_SKIP="${PORTAL_SKIP}"); fi
+
+# Aktualisierung aus der Oberfläche (9.8): der Dienst legt Paket und Auftrag in ${DATA}/updates ab,
+# root prüft und spielt ein (retrohub-update.path). Status nur im root-eigenen /var/lib/retrohub-update.
+log "Aktualisierung aus der Oberfläche einrichten"
+install -d -m 0750 -o "${SVC_USER}" -g "${SVC_USER}" "${DATA}/updates"
+install -d -m 0755 -o root -g root /var/lib/retrohub-update /usr/local/lib/retrohub
+install -m 0644 -o root -g root "${STAGE}/tools/retrohub-update.js" /usr/local/lib/retrohub/update.js
+if [[ -s "${STAGE}/lib/update-pubkey.pem" ]]; then install -d -m 0755 /etc/retrohub; install -m 0644 -o root -g root "${STAGE}/lib/update-pubkey.pem" /etc/retrohub/update-pubkey.pem; fi
+if [[ "${HAVE_SYSTEMD}" == 1 ]]; then
+  install -m 0644 "${STAGE}/systemd/retrohub-update.service" /etc/systemd/system/retrohub-update.service
+  install -m 0644 "${STAGE}/systemd/retrohub-update.path" /etc/systemd/system/retrohub-update.path
+  systemctl daemon-reload; systemctl enable --now retrohub-update.path >/dev/null 2>&1 || warn "retrohub-update.path ließ sich nicht aktivieren – Update nur über install.sh"
+fi
 
 log "RetroHub-Dienst einrichten"
 if [[ "${HAVE_SYSTEMD}" == 1 ]]; then

@@ -91,6 +91,42 @@
       if (slow >= 4) { clearInterval(iv); post({ rh: 'slow', fps: Math.round(fps) }); }
     }, 5000);
   }
+  // Tastenbelegung pro Person (9.6): die App liefert die gespeicherte Belegung für diesen Kern mit.
+  // Ohne eigene Belegung gilt der Standard, sofern zuletzt eine andere Person an diesem Gerät gespielt hat.
+  // Standardbelegung in der Form, die EmulatorJS speichert (Tastennamen als Tastencodes)
+  function normControls(em, c) {
+    var out = JSON.parse(JSON.stringify(c));
+    for (var i = 0; i < 4; i++) { if (!out[i]) out[i] = {}; for (var j in out[i]) if (out[i][j] && out[i][j].value !== undefined) out[i][j].value = parseInt(em.keyLookup(out[i][j].value), 10); }
+    return out;
+  }
+  function applyControls(m) {
+    var em = window.EJS_emulator; if (!em || !em.controls) return;
+    var ownerKey = 'rh-ctl-owner-' + m.core, owner = null;
+    try { owner = localStorage.getItem(ownerKey); localStorage.setItem(ownerKey, String(m.owner || '')); } catch (e) { /* ohne Speicher */ }
+    var next = null, migrate = false;
+    if (m.controls && typeof m.controls === 'object') next = m.controls;
+    else if (owner !== null && em.defaultControllers) next = em.defaultControllers; // keine (oder zurückgesetzte) Belegung im Konto
+    else migrate = true; // erster Start mit 9.6 auf diesem Gerät: eigene Belegung aus dem Gerät ins Konto übernehmen
+    if (next) {
+      try {
+        var c = JSON.parse(JSON.stringify(next)); for (var i = 0; i < 4; i++) if (!c[i]) c[i] = {};
+        em.controls = c; em.setupKeys(); if (em.checkGamepadInputs) em.checkGamepadInputs(); em.saveSettings();
+      } catch (e) { /* Belegung bleibt wie im Emulator */ }
+    }
+    var last = JSON.stringify(em.controls), save = em.saveSettings;
+    if (migrate && em.defaultControllers && last !== JSON.stringify(normControls(em, em.defaultControllers))) post({ rh: 'controls', core: m.core, controls: JSON.parse(last) });
+    em.saveSettings = function () {
+      var r = save.apply(em, arguments), now = JSON.stringify(em.controls);
+      if (now !== last) { last = now; post({ rh: 'controls', core: m.core, controls: JSON.parse(now) }); }
+      return r;
+    };
+  }
+  // Aktuelles Bild für ein Cover (9.6): volles PNG des Kerns; liefert der Kern keins (z. B. Mupen64Plus-Next), Fehler.
+  function coverShot() {
+    var em = window.EJS_emulator, wasPaused = em.paused; if (wasPaused) em.play();
+    var shot = Promise.race([gm().screenshot(), new Promise(function (res) { setTimeout(function () { res(null); }, 2500); })]);
+    return shot.then(function (png) { if (wasPaused) em.pause(); if (!png || !png.length) throw new Error('Kein Bild verfügbar'); return png; }, function (e) { if (wasPaused) em.pause(); throw e; });
+  }
   function boot(m) {
     if (booted) return; booted = true;
     if (!/^[a-z0-9_]+$/.test(String(m.core || ''))) { post({ rh: 'error', message: 'Kern unbekannt' }); return; }
@@ -119,6 +155,7 @@
       started = true; msg('');
       if (pendingSram) writeSram(pendingSram);
       if (pendingState) { try { gm().loadState(new Uint8Array(pendingState)); } catch (e) { post({ rh: 'error', message: 'Spielstand konnte nicht geladen werden' }); } }
+      applyControls(m);
       post({ rh: 'started', crossOriginIsolated: !!self.crossOriginIsolated });
       diskHint(m.core, m.fileName);
       ensureRunning();
@@ -154,6 +191,8 @@
         }, function (err) { post({ rh: 'reply', id: m.id, error: 'Zustand nicht verfügbar: ' + (err && err.message || err) }); });
       } else if (m.rh === 'load') {
         g.loadState(new Uint8Array(m.state)); window.EJS_emulator.play(); post({ rh: 'reply', id: m.id, ok: true });
+      } else if (m.rh === 'cover') {
+        coverShot().then(function (png) { var buf = new Uint8Array(png).buffer; post({ rh: 'reply', id: m.id, png: buf }, [buf]); }, function (err) { post({ rh: 'reply', id: m.id, error: String(err && err.message || err) }); });
       } else if (m.rh === 'pad') {
         // Eingabe eines Handy-Controllers (Couch-Modus): Spieler = Slot, Taste = RetroArch-Joypad-Index
         g.simulateInput(Math.max(0, Math.min(3, Number(m.slot) || 0)), Number(m.button), Number(m.value));

@@ -24,12 +24,21 @@ rm -rf "${STAGE}/${NAME}/server/node_modules/@types" "${STAGE}/${NAME}/server/no
 echo "==> Rechte setzen und Prüfsummen erzeugen"
 find "${STAGE}/${NAME}" -type d -exec chmod 0755 {} +
 find "${STAGE}/${NAME}" -type f -exec chmod 0644 {} +
-chmod 0755 "${STAGE}/${NAME}/install.sh" "${STAGE}/${NAME}/lib/setup-in-ct.sh" "${STAGE}/${NAME}/tools/retrohub-games.js" "${STAGE}/${NAME}/tools/emulatoren-vorab-laden.sh"
+chmod 0755 "${STAGE}/${NAME}/install.sh" "${STAGE}/${NAME}/lib/setup-in-ct.sh" "${STAGE}/${NAME}/tools/retrohub-games.js" "${STAGE}/${NAME}/tools/retrohub-update.js" "${STAGE}/${NAME}/tools/emulatoren-vorab-laden.sh"
 (cd "${STAGE}/${NAME}" && find . -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > "${STAGE}/SHA256SUMS" && mv "${STAGE}/SHA256SUMS" SHA256SUMS)
 echo "==> Archiv packen"
 EPOCH=${SOURCE_DATE_EPOCH:-$(git -C "${ROOT}" log -1 --format=%ct 2>/dev/null || date +%s)}
 tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@${EPOCH}" -czf "${OUT}/${NAME}-AutoInstaller.tar.gz" -C "${STAGE}" "${NAME}"
 (cd "${OUT}" && sha256sum "${NAME}-AutoInstaller.tar.gz" > "${NAME}-AutoInstaller.tar.gz.sha256")
+# Signiertes Update-Paket für „Einspielen“ in der Oberfläche (nur mit Schlüssel: RETROHUB_SIGNING_KEY bzw. RETROHUB_SIGNING_KEY_FILE)
+rm -f "${OUT}/${NAME}.rhpkg" "${OUT}/${NAME}.rhpkg.sha256"
+if [[ -n "${RETROHUB_SIGNING_KEY:-}${RETROHUB_SIGNING_KEY_FILE:-}" ]]; then
+  echo "==> Update-Paket signieren"
+  SOURCE_DATE_EPOCH="${EPOCH}" node "${ROOT}/scripts/make-package.js" "${STAGE}/${NAME}" "${OUT}/${NAME}.rhpkg"
+  (cd "${OUT}" && sha256sum "${NAME}.rhpkg" > "${NAME}.rhpkg.sha256")
+else
+  echo "Hinweis: kein Signaturschlüssel – Update-Paket (.rhpkg) wird nicht gebaut."
+fi
 # Release-Notizen: Abschnitt dieser Version aus CHANGELOG.md
 awk -v v="## ${V}" '$0==v{f=1;next} /^## /{if(f)exit} f' "${ROOT}/CHANGELOG.md" > "${OUT}/RELEASE_NOTES.md"
 echo "Fertig: ${OUT}/${NAME}-AutoInstaller.tar.gz"

@@ -33,7 +33,9 @@ jobs:
           (cd server && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           npm run check
           npm test
-      - name: Archiv bauen
+      - name: Archiv und signiertes Update-Paket bauen
+        env:
+          RETROHUB_SIGNING_KEY: ${{ secrets.RETROHUB_SIGNING_KEY }}
         run: npm run build
       - name: Release-Text wählen (eigener Text aus docs/releases, sonst Abschnitt aus CHANGELOG.md)
         env:
@@ -51,3 +53,5 @@ jobs:
           files: |
             dist/RetroHub-${{ steps.version.outputs.tag }}-AutoInstaller.tar.gz
             dist/RetroHub-${{ steps.version.outputs.tag }}-AutoInstaller.tar.gz.sha256
+            dist/RetroHub-${{ steps.version.outputs.tag }}.rhpkg
+            dist/RetroHub-${{ steps.version.outputs.tag }}.rhpkg.sha256

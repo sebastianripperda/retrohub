@@ -23,7 +23,7 @@ Benötigt: Node.js ≥ 18, npm, `shellcheck`, `unzip`.
 
 - Kein Build-Schritt, keine Frameworks in der Oberfläche; neue Laufzeit-Abhängigkeiten nur nach Absprache.
 - Barrierefreiheit: Bedienbar per Tastatur, sinnvolle Beschriftungen für Screenreader, Touch-Ziele mindestens 44 px, ausreichender Kontrast in hellem und dunklem Modus.
-- Sicherheit: Content-Security-Policy nicht aufweichen, keine Anfragen ins Internet zur Laufzeit, Eingaben serverseitig prüfen.
+- Sicherheit: Content-Security-Policy nicht aufweichen, keine Anfragen ins Internet zur Laufzeit (Ausnahmen: „Von URL“ und die Versionsprüfung, beide nur durch Admins; siehe SECURITY.md), Eingaben serverseitig prüfen.
 - Neue Funktionen bekommen Prüfungen in `tests/api-test.js`.
 - Änderungen an Emulatoren oder an der Emulatorbrücke (`emu/`, `games/sources.json`) im echten Browser prüfen: `node scripts/emutest.mjs --app https://<adresse> --session <rh_session>` startet jedes spielbereite Spiel und prüft Start, Bildrate, Bild, Eingaben und Spielstände (braucht Chrome oder Chromium; am besten mit einem eigenen Testkonto).
 - Shell-Skripte müssen ShellCheck ohne Befund bestehen.

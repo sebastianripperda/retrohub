@@ -149,8 +149,35 @@ async function portalTests() {
   finally { try { srv2.kill('SIGTERM'); } catch (e) { /* schon beendet */ } }
 }
 
+/* Update-Pakete für Tests (9.8): tar schreiben, signieren */
+function tarOf(files) {
+  const parts = [];
+  for (const [name, data] of files) {
+    const b = Buffer.isBuffer(data) ? data : Buffer.from(String(data)); const h = Buffer.alloc(512);
+    h.write(name, 0); h.write('0000644\0', 100); h.write('0000000\0', 108); h.write('0000000\0', 116); h.write(b.length.toString(8).padStart(11, '0') + '\0', 124); h.write('00000000000\0', 136);
+    h.write('        ', 148); h.write('0', 156); h.write('ustar\0', 257); h.write('00', 263); let sum = 0; for (const x of h) sum += x; h.write(sum.toString(8).padStart(6, '0') + '\0 ', 148);
+    parts.push(h, b, Buffer.alloc((512 - (b.length % 512)) % 512));
+  }
+  return Buffer.concat(parts.concat([Buffer.alloc(1024)]));
+}
+const UPKEY = crypto.generateKeyPairSync('ed25519'), OTHERKEY = crypto.generateKeyPairSync('ed25519');
+function rhpkg(version, opt) {
+  opt = opt || {};
+  const payload = require('zlib').gzipSync(tarOf([['VERSION', version + '\n'], ['server/server.js', opt.badJs ? 'const = ;' : "'use strict';\n"], ['lib/setup-in-ct.sh', '#!/bin/bash\n']].concat(opt.evil ? [['../boese.txt', 'x']] : [])));
+  const man = Buffer.from(JSON.stringify({ name: 'retrohub', version, created: '2027-01-01T00:00:00Z', requiresInstaller: !!opt.installer, payload: { sha256: crypto.createHash('sha256').update(payload).digest('hex'), size: payload.length }, changes: ['Neu: Test'] }));
+  const sig = crypto.sign(null, man, (opt.key || UPKEY).privateKey).toString('base64');
+  return tarOf([['manifest.json', man], ['manifest.sig', sig], ['payload.tar.gz', payload]]);
+}
+
 (async () => {
-  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA, RETROHUB_PORT: String(PORT), RETROHUB_LEAVE_GRACE: '300', RETROHUB_IMPORT: path.join(DATA, 'import') }), stdio: ['ignore', 'pipe', 'pipe'] });
+  // Schein-GitHub für die Versionsprüfung (der Test fragt nie das Internet an)
+  const fakeGh = { status: 200, body: null, hits: 0, ua: '' };
+  const gh = http.createServer((q, s) => { fakeGh.hits++; fakeGh.ua = q.headers['user-agent'] || ''; const ok = q.url === '/repos/sebastianripperda/retrohub/releases/latest';
+    if (q.url === '/sebastianripperda/retrohub/releases/download/v99.1.0/RetroHub-v99.1.0.rhpkg') { s.writeHead(302, { Location: '/files/paket.rhpkg' }); return s.end(); }
+    if (q.url === '/files/paket.rhpkg') { s.writeHead(200, { 'Content-Type': 'application/octet-stream' }); return s.end(rhpkg('99.1.0')); } s.writeHead(ok ? fakeGh.status : 404, { 'Content-Type': 'application/json' }); s.end(JSON.stringify(fakeGh.body || {})); });
+  await new Promise((r) => gh.listen(0, '127.0.0.1', r)); gh.unref();
+  fs.writeFileSync(path.join(DATA, 'update-pubkey.pem'), UPKEY.publicKey.export({ type: 'spki', format: 'pem' })); fs.mkdirSync(path.join(DATA, 'update-state')); fs.mkdirSync(path.join(DATA, 'updates'));
+  const srv = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA, RETROHUB_PORT: String(PORT), RETROHUB_LEAVE_GRACE: '300', RETROHUB_IMPORT: path.join(DATA, 'import'), RETROHUB_UPDATE_API: 'http://127.0.0.1:' + gh.address().port, RETROHUB_UPDATE_DL: 'http://127.0.0.1:' + gh.address().port, RETROHUB_UPDATE_PUBKEY: path.join(DATA, 'update-pubkey.pem'), RETROHUB_UPDATE_STATE: path.join(DATA, 'update-state') }), stdio: ['ignore', 'pipe', 'pipe'] });
   let srvLog = ''; srv.stdout.on('data', (d) => { srvLog += d; }); srv.stderr.on('data', (d) => { srvLog += d; });
   try {
     for (let i = 0; i < 50; i++) { try { if ((await req('GET', '/api/health')).status === 200) break; } catch (e) { /* noch nicht da */ } await sleep(100); }
@@ -342,6 +369,14 @@ async function portalTests() {
     r = await raw('POST', '/api/admin/library/' + gid + '/cover', Buffer.from('<svg onload=alert(1)>'), A); check('Kein Bild (z. B. SVG/Text) als Cover abgelehnt', r.status === 400);
     r = await raw('POST', '/api/admin/library/' + gid + '/cover', Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), crypto.randomBytes(2200000)]), A); check('Cover über 2 MB abgelehnt', r.status === 413);
     r = await raw('POST', '/api/admin/library/' + gid + '/cover', png, J); check('Cover nur durch Admins', r.status === 403);
+    { const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('WEBPVP8 '), crypto.randomBytes(200)]);
+      r = await raw('POST', '/api/admin/library/' + gid + '/cover?thumb=1', webp, A); check('Vorschaubild zum Cover speichern', r.status === 200 && r.body.game.coverThumb === true);
+      const cv = r.body.game.cover;
+      r = await raw('GET', '/api/library/' + gid + '/cover?s=t&v=' + cv, null, M); check('Vorschaubild abrufbar, lange im Browser', r.status === 200 && r.buf.equals(webp) && /webp/.test(r.headers['content-type']) && /max-age=2592000/.test(r.headers['cache-control']));
+      r = await raw('GET', '/api/library/' + gid + '/cover', null, M); check('Ohne ?s=t weiter das große Cover', r.buf.equals(png) && /max-age=86400/.test(r.headers['cache-control']));
+      r = await raw('POST', '/api/admin/library/' + gid + '/cover?thumb=1', Buffer.concat([webp, crypto.randomBytes(320 * 1024)]), A); check('Vorschaubild über 300 KB abgelehnt', r.status === 413);
+      const before = fs.readdirSync(path.join(DATA, 'library', 'covers')).length;
+      r = await raw('POST', '/api/admin/library/' + gid + '/cover', png, A); check('Neues Cover entfernt altes Vorschaubild', r.status === 200 && r.body.game.coverThumb === false && fs.readdirSync(path.join(DATA, 'library', 'covers')).length === before - 1); }
     await raw('POST', '/api/admin/library/' + pid + '/cover', png.slice(0, 1500), A);
     r = await raw('GET', '/api/library/' + pid + '/cover', null, M); check('Kind sieht Cover nicht freigegebener Spiele nicht', r.status === 403);
     // Mehrere Discs: zweites Spiel anlegen und zusammenführen
@@ -392,14 +427,91 @@ async function portalTests() {
       r = await req('POST', '/api/me/playtime/extend', { password: 'sehrgeheim1' }, M); check('Verlängern mit Eltern-Passwort am Gerät (+15)', r.status === 200 && r.body.playtime.bonusMin === 15);
       r = await req('POST', '/api/children/' + kidRow.id + '/playtime', { minutes: 15 }, A); check('Eltern verlängern im eigenen Konto', r.status === 200 && r.body.playtime.bonusMin === 30);
       r = await req('POST', '/api/children/' + kidRow.id + '/playtime', { minutes: 15 }, J); check('Fremde können nicht verlängern', r.status === 404);
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/history', null, A);
+      { const h = r.body.history, today = h && h.days[h.days.length - 1];
+        check('Spielzeit-Verlauf für Eltern: 7 Tage, heute mit Minute, Grenze und Verlängerung', r.status === 200 && h.days.length === 7 && today.min >= 1 && today.limitMin === 30 && today.bonus === 30 && h.extended === 1, JSON.stringify(today));
+        check('Verlauf nennt das meistgespielte Spiel', h.top[0] && h.top[0].id === 'g' + gid && h.top[0].min >= 1, JSON.stringify(h.top)); }
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/history?days=30', null, A); check('Verlauf über 30 Tage', r.body.history.days.length === 30);
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/history', null, J); check('Fremde sehen keinen Verlauf', r.status === 404);
+      r = await req('GET', '/api/me/playtime/history', null, M); check('Kind sieht eigenen Verlauf', r.status === 200 && r.body.history.days.length === 7);
+      // Wochenbericht (9.7)
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/week', null, A);
+      { const w = r.body.week; check('Wochenbericht: Montag bis Sonntag mit heutiger Spielzeit', r.status === 200 && w.days.length === 7 && w.days[0].weekday === 1 && w.days[6].weekday === 0 && w.totalMin >= 1 && w.offset === 0, JSON.stringify(w && w.days.map((d) => d.weekday)));
+        check('Wochenbericht: Top-Spiel und Verlängerung', w.top[0] && w.top[0].id === 'g' + gid && w.extendedDays === 1 && w.bonusMin === 30 && w.prevTotalMin === 0, JSON.stringify({ top: w.top, e: w.extendedDays, b: w.bonusMin, p: w.prevTotalMin })); }
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/week?offset=1', null, A); check('Wochenbericht: Vorwoche ohne Spielzeit', r.status === 200 && r.body.week.totalMin === 0 && r.body.week.to < r.body.week.days[0].day.replace(/./g, '9') && r.body.week.to.localeCompare(new Date().toISOString().slice(0, 10)) < 0);
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/week?offset=8', null, A); check('Wochenbericht: mehr als 7 Wochen zurück abgelehnt', r.status === 400);
+      r = await req('GET', '/api/children/' + kidRow.id + '/playtime/week', null, J); check('Wochenbericht: Fremde sehen nichts', r.status === 404);
+      r = await req('GET', '/api/me/playtime/week', null, M); check('Wochenbericht: Kind sieht eigene Woche', r.status === 200 && r.body.week.totalMin >= 1);
+      r = await req('GET', '/api/portal/summary', null, M); check('Portal-Übersicht nennt häufig gespielte Spiele der Woche', r.status === 200 && r.body.week && r.body.week.top[0] && r.body.week.top[0].id === gid && r.body.week.top[0].play === '/#play/' + gid, JSON.stringify(r.body.week));
       const nowMin = (() => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; }); return Number(o.hour) * 60 + Number(o.minute); })();
+      { const d1 = await raw('GET', '/api/library/' + gid + '/data', null, M); const et = d1.headers.etag;
+        check('Spieldaten mit ETag und no-cache', d1.status === 200 && /^"rh-[A-Za-z0-9_-]{27}"$/.test(et || '') && d1.headers['cache-control'] === 'private, no-cache', et);
+        const d2 = await raw('GET', '/api/library/' + gid + '/data', null, M, { 'If-None-Match': et }); check('Unverändertes Spiel: 304 ohne Daten', d2.status === 304 && d2.buf.length === 0);
+        const d3 = await raw('GET', '/api/library/' + gid + '/data', null, M, { 'If-None-Match': '"rh-alt"' }); check('Anderer ETag: volle Daten', d3.status === 200 && d3.buf.equals(d1.buf));
+        globalThis.rhEtag = et; }
       const win = nowMin < 600 ? { windowFrom: '12:00', windowTo: '13:00' } : { windowFrom: '00:00', windowTo: '01:00' };
       r = await req('PATCH', '/api/children/' + kidRow.id, win, A); check('Zeitfenster setzen', r.status === 200 && r.body.child.windowFrom === win.windowFrom);
       r = await raw('GET', '/api/library/' + gid + '/data', null, M); let er = {}; try { er = JSON.parse(r.buf.toString()); } catch (e) { er = {}; }
       check('Außerhalb des Zeitfensters keine Spieldaten für das Kind', r.status === 403 && /nur von/.test(er.error || ''), er.error);
+      r = await raw('GET', '/api/library/' + gid + '/data', null, M, { 'If-None-Match': globalThis.rhEtag }); check('Gesperrt auch mit gespeichertem Spiel (kein 304)', r.status === 403);
       r = await req('GET', '/api/me/playtime', null, M); check('Status meldet Zeitfenster', r.body.playtime.allowed === false && r.body.playtime.reason === 'window');
       r = await req('PATCH', '/api/children/' + kidRow.id, { windowFrom: '', windowTo: '', limitMin: 0 }, A); check('Grenzen wieder entfernen', r.status === 200 && r.body.child.windowFrom === null && r.body.child.limitMin === 0);
       r = await raw('GET', '/api/library/' + gid + '/data', null, M); check('Danach wieder Spieldaten', r.status === 200); }
+    // Tastenbelegung pro Person
+    { const ctl = { 0: { 0: { value: 'x', value2: 'BUTTON_2' }, 8: { value: 88, value2: 'BUTTON_1' } }, 1: {} };
+      r = await req('PUT', '/api/me/controls/snes9x', { controls: ctl }, J); check('Tastenbelegung speichern', r.status === 200);
+      r = await req('GET', '/api/me/controls/snes9x', null, J); check('Tastenbelegung lesen', r.body.controls && r.body.controls['0']['8'].value === 88);
+      r = await req('GET', '/api/me/controls/snes9x', null, M); check('Belegung gilt nur für die eigene Person', r.body.controls === null);
+      r = await req('GET', '/api/me/controls', null, J); check('Liste der eigenen Belegungen', r.body.controls.length === 1 && r.body.controls[0].core === 'snes9x');
+      r = await req('PUT', '/api/me/controls/snes9x', { controls: { 0: { 0: { value: 'x', evil: '<script>' } } } }, J); check('Unbekannte Felder in der Belegung abgelehnt', r.status === 400);
+      r = await req('PUT', '/api/me/controls/snes9x', { controls: { 7: {} } }, J); check('Spieler außerhalb 1–4 abgelehnt', r.status === 400);
+      r = await req('PUT', '/api/me/controls/..%2Fx', { controls: ctl }, J); check('Ungültiger Kernname abgelehnt', r.status === 400 || r.status === 404);
+      r = await req('PUT', '/api/me/controls/snes9x', { controls: { 0: { 0: { value: 'k'.repeat(20000) } } } }, J);
+      check('Zu große Belegung abgelehnt', r.status === 413);
+      r = await req('DELETE', '/api/me/controls/snes9x', null, J); r = await req('GET', '/api/me/controls', null, J); check('Belegung zurücksetzen', r.body.controls.length === 0); }
+    // Speicherplatz und Aufräumen (9.7)
+    { for (const sl of ['auto', '1', '2', '3']) { await req('PUT', '/api/saves/speichertest/' + sl, { state: 'x'.repeat(500) + sl }, A); await sleep(15); }
+      r = await req('GET', '/api/admin/storage', null, J); check('Speicherplatz nur für Admins', r.status === 403);
+      r = await req('GET', '/api/admin/storage', null, A); const row = r.body.rows && r.body.rows.find((x) => x.game === 'speichertest');
+      check('Speicherplatz: Summen und Zeile je Person und Spiel', r.status === 200 && r.body.totals.saves > 0 && typeof r.body.totals.library === 'number' && row && row.count === 4 && row.old === 2 && row.user === 'Alex', JSON.stringify(row));
+      r = await req('POST', '/api/admin/storage/prune', { uid: row.uid, game: 'speichertest', dryRun: true }, A); check('Aufräumen: Trockenlauf zählt nur', r.status === 200 && r.body.count === 2 && r.body.dryRun === true && (await req('GET', '/api/saves/speichertest', null, A)).body.saves.length === 4);
+      r = await req('POST', '/api/admin/storage/prune', { uid: row.uid, game: 'speichertest' }, A); const left = (await req('GET', '/api/saves/speichertest', null, A)).body.saves.map((x) => x.slot).sort().join(',');
+      check('Alte löschen: automatischer und neuester manueller Platz bleiben', r.status === 200 && r.body.count === 2 && left === '3,auto', left);
+      check('Gelöschte Spielstände liegen im Papierkorb', fs.existsSync(path.join(DATA, 'data', 'saves-papierkorb')) && fs.readdirSync(path.join(DATA, 'data', 'saves-papierkorb')).length === 1);
+      r = await req('POST', '/api/admin/storage/prune', { olderThanDays: 365, dryRun: true }, A); check('Älter als 1 Jahr: nichts Frisches betroffen', r.status === 200 && r.body.count === 0);
+      r = await req('POST', '/api/admin/storage/prune', { olderThanDays: 7 }, A); check('Ungültiger Zeitraum abgelehnt', r.status === 400);
+      r = await req('POST', '/api/admin/storage/prune', { uid: '../x', game: 'speichertest' }, A); check('Ungültiges Konto abgelehnt', r.status === 400);
+      for (const sl of ['3', 'auto']) await req('DELETE', '/api/saves/speichertest/' + sl, null, A); }
+    // Hinweis auf neue Versionen
+    { r = await req('GET', '/api/admin/update', null, A); check('Versionsprüfung: Standard aus, noch nicht geprüft', r.status === 200 && r.body.auto === false && r.body.info === null && fakeGh.hits === 0);
+      r = await req('POST', '/api/admin/update-check', null, J); check('Versionsprüfung nur für Admins', r.status === 403 && fakeGh.hits === 0);
+      fakeGh.body = { tag_name: 'v99.1.0', published_at: '2027-01-10T12:00:00Z', html_url: 'https://github.com/sebastianripperda/retrohub/releases/tag/v99.1.0', body: '### Neu\r\n- ' + 'x'.repeat(6000) };
+      r = await req('POST', '/api/admin/update-check', null, A);
+      check('Neuere Version erkannt', r.status === 200 && r.body.info.latest === '99.1.0' && r.body.info.newer === true && r.body.info.url.endsWith('/v99.1.0') && r.body.info.notes.length === 4000 && !r.body.info.notes.includes(String.fromCharCode(13)), JSON.stringify(r.body).slice(0, 160));
+      check('Anfrage nennt nur RetroHub und Version', /^RetroHub\/\d+\.\d+\.\d+$/.test(fakeGh.ua), fakeGh.ua);
+      r = await req('POST', '/api/admin/update-check', null, A); check('Zu schnelles erneutes Prüfen gebremst', r.status === 429);
+      r = await req('GET', '/api/admin/update', null, A); check('Ergebnis bleibt gespeichert', r.body.info.latest === '99.1.0' && !!r.body.info.checkedAt);
+      r = await req('PUT', '/api/admin/update', { auto: 'ja' }, A); check('Ungültige Einstellung abgelehnt', r.status === 400);
+      r = await req('PUT', '/api/admin/update', { auto: true }, A); check('Wöchentliche Prüfung einschaltbar', r.status === 200 && r.body.auto === true);
+      r = await req('PUT', '/api/admin/update', { auto: false }, A); check('Wöchentliche Prüfung ausschaltbar', r.body.auto === false); }
+    // Aktualisierung aus der Oberfläche (9.8)
+    { const up = (buf, who) => raw('POST', '/api/admin/system-update/upload', buf, who || A);
+      r = await req('GET', '/api/admin/system-update', null, A); check('Update aus der Oberfläche: eingerichtet, Schlüssel bekannt', r.status === 200 && r.body.configured === true && /^([0-9A-F]{2}:){7}[0-9A-F]{2}$/.test(r.body.fingerprint) && r.body.pending === null && r.body.previous === null, JSON.stringify(r.body).slice(0, 200));
+      r = await req('GET', '/api/admin/system-update', null, J); check('Update-Bereich nur für Admins', r.status === 403);
+      r = await up(rhpkg('99.0.0'), J); check('Paket hochladen nur für Admins', r.status === 403);
+      r = await up(rhpkg('99.0.0', { key: OTHERKEY })); check('Fremd signiertes Paket abgelehnt', r.status === 200 && r.body.ok === false && r.body.checks.some((c) => c.title === 'Signatur ungültig') && !fs.existsSync(path.join(DATA, 'updates', 'incoming.rhpkg')));
+      r = await up(rhpkg('1.0.0')); check('Ältere Version abgelehnt', r.body.ok === false && r.body.checks.some((c) => /älter als/.test(c.title)));
+      r = await up(rhpkg('99.0.0', { installer: true })); check('Paket, das den Installer braucht, abgelehnt', r.body.ok === false && r.body.checks.some((c) => c.title === 'Braucht den Installer'));
+      r = await up(rhpkg('99.0.0', { badJs: true })); check('Paket mit kaputtem server.js abgelehnt', r.body.ok === false && r.body.checks.some((c) => c.title === 'Server startet nicht'));
+      r = await up(rhpkg('99.0.0', { evil: true })); check('Paket mit Pfad außerhalb abgelehnt', r.body.ok === false && r.body.checks.some((c) => c.title === 'Paket beschädigt'));
+      r = await up(Buffer.from('kein paket')); check('Keine Paketdatei abgelehnt', r.body.ok === false);
+      r = await up(rhpkg('99.0.0')); check('Gültiges Paket geprüft und abgelegt', r.status === 200 && r.body.ok === true && r.body.manifest.version === '99.0.0' && r.body.state.pending.version === '99.0.0' && fs.existsSync(path.join(DATA, 'updates', 'incoming.rhpkg')), JSON.stringify(r.body.checks));
+      r = await req('POST', '/api/admin/system-update/download', {}, A); check('Paket der gemeldeten Version von GitHub laden (mit Weiterleitung)', r.status === 200 && r.body.ok === true && r.body.manifest.version === '99.1.0' && r.body.manifest.source === 'GitHub', JSON.stringify(r.body).slice(0, 200));
+      r = await req('POST', '/api/admin/system-update/apply', { action: 'rollback' }, A); check('Zurück ohne gesicherte Version abgelehnt', r.status === 409);
+      r = await req('POST', '/api/admin/system-update/apply', { action: 'update' }, A); const rq = JSON.parse(fs.readFileSync(path.join(DATA, 'updates', 'request'), 'utf8'));
+      check('Einspielen legt nur den Auftrag für root ab', r.status === 200 && r.body.queued === true && rq.action === 'update' && rq.by === 'admin');
+      r = await req('POST', '/api/admin/system-update/apply', { action: 'update' }, A); check('Kein zweiter Auftrag, solange einer wartet', r.status === 409);
+      fs.unlinkSync(path.join(DATA, 'updates', 'request')); fs.rmSync(path.join(DATA, 'updates', 'incoming.rhpkg'), { force: true }); }
     // Ersatz-Kerne
     r = await req('GET', '/api/systems', null, J);
     { const sy = (k) => r.body.systems.find((s) => s.key === k);

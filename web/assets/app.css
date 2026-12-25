@@ -1,4 +1,4 @@
-/* RetroHub 9.8.0 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
+/* RetroHub 10.0.0 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
    maßgeblich für das Aussehen ist zuletzt die Schicht „Statuslicht“ (9.3.0). Überschriebene Angaben wurden in 9.4.0 entfernt. */
 
 :root{
@@ -681,3 +681,5 @@ ul.checks li.bad::before,ol.steps li.bad::before{content:"✕";color:var(--dange
 ol.steps li.run::before{content:"…";color:var(--muted)}
 .upd-pending,.upd-steps{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
 .upd-pending p,.upd-steps p{margin:0}
+/* 10.0 Sprache: bis die Übersetzung geladen ist, nichts Deutsches aufblitzen lassen */
+html.i18n-wait body{visibility:hidden}

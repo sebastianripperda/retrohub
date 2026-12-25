@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 9.8.0 ist installiert.
+RetroHub 10.0.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
@@ -244,8 +244,8 @@ Konten, Spiele, Cover, BIOS, Spielstände und Einstellungen bleiben erhalten. Fe
 
 | Art | Inhalt | Wo |
 |---|---|---|
-| **Automatisch** | Konten, Daten, Spielstände – täglich | im Container unter `/var/lib/retrohub/data/backups` |
-| **Sicherung** | wie oben, als Datei | Administration → **Sicherung herunterladen** |
+| **Automatisch** | Konten, Einstellungen und Spieldaten – täglich, **ohne Spielstände** (die letzten 14 bleiben) | im Container unter `/var/lib/retrohub/data/backups` |
+| **Sicherung** | wie oben, **mit allen Spielständen**, als Datei | Administration → **Sicherung herunterladen** |
 | **Vollständige Sicherung** | zusätzlich hochgeladene Spieldateien, Cover und BIOS (TAR, kann mehrere GB groß sein) | Administration → **Vollständige Sicherung herunterladen** |
 | **Proxmox-Backup** | der ganze Container | Proxmox → Container → Backup (vzdump) |
 

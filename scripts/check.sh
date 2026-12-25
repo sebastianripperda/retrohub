@@ -11,7 +11,7 @@ find server tools web emu tests scripts -name '*.js' -not -path '*/node_modules/
 echo "==> CSS"
 node -e "const t=require('css-tree');const e=[];t.parse(require('fs').readFileSync('web/assets/app.css','utf8'),{onParseError:x=>e.push(x.message)});if(e.length){console.error(e);process.exit(1)}"
 echo "==> JSON"
-node -e "for (const f of ['games/sources.json','package.json','server/package.json','web/manifest.webmanifest']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
+node -e "for (const f of ['games/sources.json','package.json','server/package.json','web/manifest.webmanifest','web/assets/i18n/en.json']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
 echo "==> nginx: Vertrauensregel für Anmelde-Proxy in jeder Weiterleitung"
 for f in nginx/retrohub-common.conf nginx/retrohub-games.conf; do
   pp=$(grep -cF "proxy_pass " "${f}"); ru=$(grep -cF "proxy_set_header Remote-User \$rh_remote_user;" "${f}"); fp=$(grep -cF "proxy_set_header X-Forwarded-Proto \$rh_proto;" "${f}")
@@ -36,7 +36,9 @@ need web/assets/app.js "/* RetroHub ${V} – Oberfläche"
 need web/assets/app.css "/* RetroHub ${V} – Stylesheet"
 need INSTALLATIONSLEITFADEN.md "RetroHub ${V} ist installiert."
 need web/sw.js "const V = '${V}';"
+need web/assets/i18n.js "var V = '${V}';"
 for f in web/index.html web/404.html web/offline.html; do
   [[ "$(grep -o "?v=[0-9.]*\"" "$f" | sort -u)" == "?v=${V}\"" ]] || { echo "$f: nicht alle ?v= auf ${V}"; exit 1; }
 done
+node scripts/check-i18n.js
 echo "Alle Prüfungen bestanden."

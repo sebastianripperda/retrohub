@@ -1,5 +1,16 @@
 # Änderungsprotokoll
 
+## 10.0.0
+
+### Neu
+- **Englische Oberfläche:** Unter Einstellungen → Konto → „Sprache / Language“ gibt es Automatisch (Sprache des Browsers), Deutsch und English. Die Wahl gilt für das Konto auf allen Geräten. Das Menü im Emulator wechselt mit, Datumsangaben und Zahlen folgen der Sprache.
+- Übersetzt werden App, Fernseher-Modus, die Seiten „nicht gefunden“ und „nicht erreichbar“ sowie die Meldungen des Servers. Deutsch bleiben Installer, Server-Protokoll, Einträge im Admin-Protokoll sowie Spiel- und Systemnamen.
+- Technik: `web/assets/i18n.js` übersetzt die Oberfläche über `web/assets/i18n/en.json` (deutscher Text → englischer, Muster mit `{0}` für Texte mit Werten). Fehlt ein Eintrag, bleibt der deutsche Text stehen. `npm run check` meldet neue Texte ohne Übersetzung.
+
+### Behoben
+- **Nintendo 64:** Liefert der Emulator ein schwarzes Bildschirmfoto (Mupen64Plus-Next), nimmt RetroHub das Bild direkt vom Spielbild. Damit haben Spielstände wieder ein Vorschaubild, und „Bild als Cover verwenden“ funktioniert.
+- Administration → Sicherung: Der Text sagt jetzt richtig, dass die tägliche Sicherung keine Spielstände enthält; „Sicherung herunterladen“ enthält sie.
+
 ## 9.8.0
 
 ### Neu

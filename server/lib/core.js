@@ -26,7 +26,7 @@ setInterval(() => { const t = now(); for (const [k, b] of buckets) if (b.reset <
 /* ---------- Hilfen für Nutzer, Audit, Benachrichtigungen ---------- */
 const NAME_RE = /^[a-z0-9][a-z0-9_.-]{2,23}$/;
 const RATINGS = [0, 6, 12, 16, 18];
-function pub(u) { return u ? { id: u.id, name: u.name, display: u.display, role: u.role, color: u.color, parentId: u.parentId || null, maxRating: u.role === 'child' ? (RATINGS.includes(u.maxRating) ? u.maxRating : 6) : null, limitMin: u.role === 'child' ? (u.limitMin || 0) : null, windowFrom: u.role === 'child' ? (u.windowFrom || null) : null, windowTo: u.role === 'child' ? (u.windowTo || null) : null, weekendBonus: u.role === 'child' ? (u.weekendBonus || 0) : null } : null; }
+function pub(u) { return u ? { id: u.id, name: u.name, display: u.display, role: u.role, color: u.color, parentId: u.parentId || null, maxRating: u.role === 'child' ? (RATINGS.includes(u.maxRating) ? u.maxRating : 6) : null, limitMin: u.role === 'child' ? (u.limitMin || 0) : null, windowFrom: u.role === 'child' ? (u.windowFrom || null) : null, windowTo: u.role === 'child' ? (u.windowTo || null) : null, weekendBonus: u.role === 'child' ? (u.weekendBonus || 0) : null, lang: u.lang === 'de' || u.lang === 'en' ? u.lang : 'auto' } : null; }
 function displayOf(id) { const u = D().users[id]; return u ? u.display : 'Gelöschtes Konto'; }
 function findByName(name) { return Object.values(D().users).find((u) => u.name === String(name || '').toLowerCase()); }
 function audit(actor, action, detail) {

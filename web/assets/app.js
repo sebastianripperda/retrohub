@@ -1,4 +1,4 @@
-/* RetroHub 9.8.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 10.0.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -9,8 +9,10 @@
   var ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ESC[c]; }); }
   function icon(id) { return '<svg class="i" aria-hidden="true"><use href="#i-' + id + '"/></svg>'; }
-  function fmtMin(sec) { var m = Math.round((sec || 0) / 60); return m < 60 ? m + ' Min.' : (m / 60).toFixed(1).replace('.', ',') + ' Std.'; }
-  function fmtTime(ts) { var d = new Date(ts); return d.toLocaleDateString('de-DE') === new Date().toLocaleDateString('de-DE') ? d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+  // Sprache (10.0): i18n.js übersetzt die deutschen Texte im Dokument; hier nur Datumsformat und Emulator-Menü
+  var I18N = window.RH_I18N || { lang: 'de', choice: 'auto', locale: 'de-DE', emuLang: 'de-GER', set: function () { return false; } }, LOC = I18N.locale, DEC = I18N.lang === 'de' ? ',' : '.';
+  function fmtMin(sec) { var m = Math.round((sec || 0) / 60); return m < 60 ? m + ' Min.' : (m / 60).toFixed(1).replace('.', DEC) + ' Std.'; }
+  function fmtTime(ts) { var d = new Date(ts); return d.toLocaleDateString(LOC) === new Date().toLocaleDateString(LOC) ? d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString(LOC, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }
   function fmtBytes(b) { return b > 1073741824 ? (b / 1073741824).toFixed(1) + ' GB' : (b / 1048576).toFixed(0) + ' MB'; }
   var COLORS = ['#FF7A66', '#3DD6C1', '#A99BFF', '#FFC94A', '#FF9F5A', '#6CB4FF', '#FF85BA', '#8BE09D'];
   function avatar(u, small) { var i = Math.max(0, COLORS.indexOf(u && u.color)); return '<span class="avatar av-' + i + (small ? ' small' : '') + '" aria-hidden="true">' + esc(((u && (u.display || u.name)) || '?').charAt(0).toUpperCase()) + '</span>'; }
@@ -42,7 +44,7 @@
   function ratingText(r) { return r === null || r === undefined ? 'nicht eingestuft' : 'ab ' + r; }
   function sysName(key) { return SYS[key] ? SYS[key].name : key; }
   function notReadyReason(g) { var s = SYS[g.system]; if (!s) return 'System unbekannt'; if (!s.coreInstalled) return 'Emulator fehlt'; if (s.bios === 'required' && !s.biosInstalled) return 'BIOS fehlt'; return ''; }
-  function fmtSize(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', ',') + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
+  function fmtSize(b) { return b >= 1073741824 ? (b / 1073741824).toFixed(1).replace('.', DEC) + ' GB' : b >= 1048576 ? (b / 1048576).toFixed(1).replace('.', DEC) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
   // RetroArch-Joypad-Indizes (EmulatorJS simulateInput)
   var PAD = { B: 0, Y: 1, SELECT: 2, START: 3, UP: 4, DOWN: 5, LEFT: 6, RIGHT: 7, A: 8, X: 9, L: 10, R: 11 };
 
@@ -230,6 +232,9 @@
   }
   function applySession(s) { state.setupRequired = s.setupRequired; state.registration = s.registration; state.portal = s.portal || null; state.hasPassword = s.hasPassword; }
   function loggedIn(user) {
+    // Sprache aus dem Konto übernehmen; zeigt dieses Gerät eine andere, einmal neu laden
+    if (user && user.lang && user.lang !== I18N.choice && I18N.set(user.lang)) { location.reload(); return; }
+    if (user && user.lang) I18N.set(user.lang);
     state.me = user; state.setupRequired = false; applyProfile(); setConn(false);
     api('GET', '/api/session').then(applySession, function () { /* nicht kritisch */ });
     loadUserData().then(function () { RT.connect(); if (location.hash === '#anmelden' || !location.hash) go('home'); else route(true); }, errToast);
@@ -278,7 +283,7 @@
     var az = GAMES.slice().sort(function (a, b) { return a.title.localeCompare(b.title, 'de'); });
     var rest = collectionDefs().filter(function (c) { return c.id !== 'alle' && c.id !== 'fav' && c.id !== 'zuletzt'; });
     var time = child && pt && pt.remainingMin !== null ? ' · noch ' + pt.remainingMin + ' Min.' : '';
-    var html = '<h1 class="sr-only">Fernseher-Modus</h1><div class="tv-top"><span class="tv-user">' + avatar(state.me, true) + esc(state.me.display) + '<span class="muted">' + esc(new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })) + esc(time) + '</span></span>' +
+    var html = '<h1 class="sr-only">Fernseher-Modus</h1><div class="tv-top"><span class="tv-user">' + avatar(state.me, true) + esc(state.me.display) + '<span class="muted">' + esc(new Date().toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })) + esc(time) + '</span></span>' +
       '<span class="row"><a class="btn secondary small" href="#einstellungen">Einstellungen</a><button class="btn secondary small" type="button" data-action="tv-exit">Fernseher-Modus beenden</button></span></div>';
     if (!GAMES.length) html += '<section class="section">' + emptyLibraryHTML() + '</section>';
     html += tvRow('resume', 'Weiterspielen', recent, true) + tvRow('fav', 'Favoriten', favs, false);
@@ -519,7 +524,7 @@
       html += '<div class="round"><h3>Sieger</h3><div class="champion" aria-live="polite">' + (t.rounds[2][0] ? esc(t.rounds[2][0]) : 'noch offen') + '</div></div></div></section>';
     } else html += '<div class="empty"><p class="muted">Noch kein Turnier. Lege eines an – alle im Netzwerk sehen den Turnierbaum.</p></div>';
     if (state.me.role !== 'child') {
-      html += '<section class="panel section" aria-labelledby="t-new"><h2 id="t-new">Neues Turnier</h2><form id="t-form" class="stack"><div class="grid-2"><label class="field" for="t-title">Name<input id="t-title" maxlength="40" required value="Turnier am ' + new Date().toLocaleDateString('de-DE') + '"></label>' +
+      html += '<section class="panel section" aria-labelledby="t-new"><h2 id="t-new">Neues Turnier</h2><form id="t-form" class="stack"><div class="grid-2"><label class="field" for="t-title">Name<input id="t-title" maxlength="40" required value="Turnier am ' + new Date().toLocaleDateString(LOC) + '"></label>' +
         '<label class="field" for="t-game">Spiel<select id="t-game">' + GAMES.filter(playable).map(function (g) { return '<option value="' + esc(g.id) + '">' + esc(g.title) + '</option>'; }).join('') + '</select></label></div>' +
         '<fieldset class="field"><legend>8 Teilnehmende</legend><div class="grid-2">' + [1, 2, 3, 4, 5, 6, 7, 8].map(function (i) { return '<label class="sr-only" for="t-p' + i + '">Teilnehmer ' + i + '</label><input id="t-p' + i + '" maxlength="24" required placeholder="Teilnehmer ' + i + '">'; }).join('') + '</div></fieldset>' +
         '<button class="btn" type="submit">Turnier anlegen</button></form></section>';
@@ -561,7 +566,7 @@
     if (!msgs.length) { ul.innerHTML = '<li class="muted">Noch keine Nachrichten. Schreib die erste!</li>'; return; }
     msgs.forEach(function (m) {
       var li = document.createElement('li'); li.className = 'msg' + (m.from === state.me.id ? ' me' : '');
-      var b = document.createElement('b'); b.textContent = m.display + ' · ' + fmtTime(m.at); var p = document.createElement('div'); p.textContent = m.text;
+      var b = document.createElement('b'); b.textContent = m.display + ' · ' + fmtTime(m.at); var p = document.createElement('div'); p.textContent = m.text; p.setAttribute('translate', 'no');
       li.appendChild(b); li.appendChild(p); ul.appendChild(li);
     });
     ul.scrollTop = ul.scrollHeight;
@@ -670,6 +675,7 @@
       '<a class="btn secondary" href="#tv">Fernseher-Modus jetzt öffnen</a>' +
       '<h3 class="section">Als App</h3><div id="st-app">' + appHTML() + '</div></section>' +
       '<section class="panel stack" aria-labelledby="st-acc"><h2 id="st-acc">Konto</h2><p>Angemeldet als <b>' + esc(state.me.display) + '</b> (@' + esc(state.me.name) + ').</p><p class="muted">Favoriten, Spielstände und Nachrichten liegen auf dem RetroHub-Server und sind auf allen Geräten verfügbar.</p>' +
+      '<label class="field" for="st-lang">Sprache / Language<select id="st-lang">' + [['auto', 'Automatisch (Sprache des Browsers)'], ['de', 'Deutsch'], ['en', 'English']].map(function (o) { return '<option value="' + o[0] + '"' + ((state.me.lang || 'auto') === o[0] ? ' selected' : '') + (o[0] === 'auto' ? '' : ' translate="no"') + '>' + o[1] + '</option>'; }).join('') + '</select><span class="muted small">Gilt für dein Konto auf allen Geräten.</span></label>' +
       (state.portal && state.portal.active ? '<p>Angemeldet über: <b>' + esc(state.portal.label || 'Anmelde-Portal') + '</b>. Beim nächsten Aufruf meldet das Portal dich wieder an. Ganz abmelden kannst du dich im Portal.</p>' +
         '<div class="row">' + (state.portal.url ? '<a class="btn secondary" href="' + esc(state.portal.url) + '" target="_top" rel="noopener">Zum Portal (dort abmelden)</a>' : '') +
         '<button class="btn secondary" type="button" data-action="logout">' + icon('logout') + ' Nur in RetroHub abmelden</button></div>'
@@ -714,7 +720,7 @@
       '<section class="panel section" aria-labelledby="ad-users"><h2 id="ad-users">Konten</h2><div id="ad-userlist"><p class="muted">Lade …</p></div>' +
       '<form id="admin-user-form" class="inline-form section"><label class="field" for="au-new-name">Benutzername<input id="au-new-name" autocapitalize="none" required maxlength="24"></label><label class="field" for="au-new-display">Anzeigename<input id="au-new-display" maxlength="24"></label><label class="field" for="au-new-pw">Startpasswort (mind. 8)<input id="au-new-pw" type="password" autocomplete="new-password" required minlength="8"></label><label class="field" for="au-new-role">Rolle<select id="au-new-role"><option value="user">Mitglied</option><option value="admin">Administrator</option></select></label><button class="btn" type="submit">Konto anlegen</button></form><div id="ad-temp"></div></section>' +
       '<section class="panel section" aria-labelledby="ad-store"><h2 id="ad-store">Speicherplatz</h2><div id="ad-storage"><p class="muted">Lade …</p></div></section>' +
-      '<section class="panel section" aria-labelledby="ad-bak"><h2 id="ad-bak">Sicherung und Wiederherstellung</h2><p class="muted">Täglich legt der Server automatisch eine Sicherung an (Konten, Daten, Spielstände). Spieldateien, BIOS und Emulatoren sichert vzdump.</p>' +
+      '<section class="panel section" aria-labelledby="ad-bak"><h2 id="ad-bak">Sicherung und Wiederherstellung</h2><p class="muted">Täglich legt der Server automatisch eine Sicherung der Konten und Einstellungen an (ohne Spielstände). „Sicherung herunterladen“ enthält zusätzlich alle Spielstände. Spieldateien, BIOS und Emulatoren sichert vzdump.</p>' +
       '<div class="row"><a class="btn" href="/api/admin/backup" download>Sicherung herunterladen</a><button class="btn secondary" type="button" data-action="backup-create">Sicherung auf dem Server anlegen</button><label class="btn secondary" for="restore-file">Wiederherstellen …</label><input class="sr-only" type="file" id="restore-file" accept="application/json,.json"></div>' +
       '<h3 class="section">Vollständige Sicherung</h3><p class="muted">Enthält zusätzlich hochgeladene Spieldateien, Cover und BIOS (kann mehrere GB groß sein). Spiele aus dem Import-Ordner bleiben dort und sind nicht enthalten.</p>' +
       '<div class="row"><a class="btn" href="/api/admin/backup/full" download>Vollständige Sicherung herunterladen</a><label class="btn secondary" for="restore-full-file">Vollständig wiederherstellen …</label><input class="sr-only" type="file" id="restore-full-file" accept=".tar,application/x-tar"></div>' +
@@ -741,7 +747,7 @@
   function updateHTML(s) {
     var i = s.info, h = '';
     if (i && i.latest) {
-      var when = i.publishedAt ? ' vom ' + new Date(i.publishedAt).toLocaleDateString('de-DE') : '';
+      var when = i.publishedAt ? ' vom ' + new Date(i.publishedAt).toLocaleDateString(LOC) : '';
       h += i.newer ? '<p class="update-new" role="status"><b>Neue Version ' + esc(i.latest) + '</b>' + esc(when) + ' ist verfügbar. Installiert ist ' + esc(s.current) + '.</p>' +
           (i.notes ? '<details class="update-notes"><summary>Was ist neu?</summary><pre>' + esc(i.notes) + '</pre></details>' : '') +
           '<p class="muted small">Update auf dem Proxmox-Host: neues Archiv herunterladen und <code>./install.sh --update</code> ausführen. Spielstände und Einstellungen bleiben erhalten.</p>' +
@@ -765,7 +771,7 @@
       '<div class="legend">' + parts.map(function (x) { return '<span><i class="' + x[2] + '"></i>' + x[1] + ' ' + esc(fmtSize(t[x[0]])) + '</span>'; }).join('') + (t.importFolder ? '<span>Import-Ordner ' + esc(fmtSize(t.importFolder)) + ' (nicht im Container)</span>' : '') + (t.trash ? '<span>Papierkorb ' + esc(fmtSize(t.trash)) + '</span>' : '') + (st.disk ? '<span>frei ' + esc(fmtSize(st.disk.free)) + '</span>' : '') + '</div>' +
       (rows.length ? '<div class="row section"><label class="field" for="stor-sort">Sortieren<select id="stor-sort">' + [['size', 'Größe'], ['at', 'Zuletzt gespeichert'], ['user', 'Person']].map(function (o) { return '<option value="' + o[0] + '"' + (storageSort === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>' +
         '<div class="table-wrap"><table class="tbl"><thead><tr><th scope="col">Person</th><th scope="col">Spiel</th><th scope="col" class="n">Spielstände</th><th scope="col" class="n">Größe</th><th scope="col">Zuletzt</th><th scope="col"><span class="sr-only">Aktion</span></th></tr></thead><tbody>' +
-        rows.map(function (r) { return '<tr><td>' + esc(r.user) + '</td><td>' + esc(r.title) + '</td><td class="n">' + r.count + '</td><td class="n">' + esc(fmtSize(r.size)) + '</td><td>' + esc(new Date(r.at).toLocaleDateString('de-DE')) + '</td><td>' + (r.old ? '<button class="btn small secondary" type="button" data-prune-uid="' + esc(r.uid) + '" data-prune-game="' + esc(r.game) + '" data-prune-info="' + esc(r.old + ' ältere Spielstände (' + fmtSize(r.oldBytes) + ') von ' + r.user + ' in „' + r.title + '“') + '">Alte löschen</button>' : '<span class="muted small">nichts Altes</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        rows.map(function (r) { return '<tr><td>' + esc(r.user) + '</td><td>' + esc(r.title) + '</td><td class="n">' + r.count + '</td><td class="n">' + esc(fmtSize(r.size)) + '</td><td>' + esc(new Date(r.at).toLocaleDateString(LOC)) + '</td><td>' + (r.old ? '<button class="btn small secondary" type="button" data-prune-uid="' + esc(r.uid) + '" data-prune-game="' + esc(r.game) + '" data-prune-info="' + esc(r.old + ' ältere Spielstände (' + fmtSize(r.oldBytes) + ') von ' + r.user + ' in „' + r.title + '“') + '">Alte löschen</button>' : '<span class="muted small">nichts Altes</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         '<div class="row section"><label class="field" for="stor-age">Spielstände älter als<select id="stor-age">' + st.ages.map(function (d) { return '<option value="' + d + '"' + (d === 365 ? ' selected' : '') + '>' + (d === 180 ? '6 Monate' : d === 365 ? '1 Jahr' : '2 Jahre') + '</option>'; }).join('') + '</select></label><button class="btn secondary" type="button" data-action="prune-age">Löschen …</button></div>'
         : '<p class="muted section">Noch keine Spielstände auf dem Server.</p>') +
       '<p class="muted small">„Alte löschen“ behält den automatischen Spielstand, den Spielstand im Spiel (SRAM) und den neuesten Speicherplatz. Gelöschte Spielstände liegen noch ' + st.trashDays + ' Tage im Papierkorb auf dem Server, danach sind sie weg. Spieldateien und Cover löscht diese Ansicht nie.</p>';
@@ -864,7 +870,7 @@
     Promise.all([api('GET', '/api/admin/cores'), api('GET', '/api/admin/games/job')]).then(function (r) {
       var box = $('#ad-cores'); if (!box) return;
       box.innerHTML = '<ul class="list">' + r[0].packages.map(function (p) {
-        return '<li class="person"><span class="grow"><b>' + esc(p.core ? p.systems.join(', ') : p.title) + '</b> <span class="muted">' + esc(p.core || 'Oberfläche') + ', ' + esc(p.license) + (p.sizeMB ? ', ' + String(p.sizeMB).replace('.', ',') + ' MB Paket' : '') + '</span></span>' +
+        return '<li class="person"><span class="grow"><b>' + (p.core ? p.systems.map(function (n) { return '<span>' + esc(n) + '</span>'; }).join(', ') : esc(p.title)) + '</b> <span class="muted">' + esc(p.core || 'Oberfläche') + ', ' + esc(p.license) + (p.sizeMB ? ', ' + String(p.sizeMB).replace('.', DEC) + ' MB Paket' : '') + '</span></span>' +
           (p.installed ? '<span class="tag ok">installiert</span>' : '<button class="btn small" type="button" data-core-install="' + esc(p.id) + '"' + (r[1].running ? ' disabled' : '') + '>Laden</button>') + '</li>';
       }).join('') + '</ul>';
       var job = r[1], log = $('#ad-gamelog');
@@ -1212,7 +1218,7 @@
     var m = e.data || {}, sg = session.game;
     if (m.rh === 'ready') {
       var tr = [sg.rom].concat(sg.bootState ? [sg.bootState] : [], sg.bootSram ? [sg.bootSram] : [], sg.bios ? [sg.bios] : []);
-      f.contentWindow.postMessage({ rh: 'start', core: sg.core, threads: sg.threads, netplay: true, rom: sg.rom, fileName: sg.fileName, gameId: sg.gid, state: sg.bootState || null, sram: sg.bootSram || null, bios: sg.bios || null, controls: sg.controls, owner: state.me.id }, gameOrigin(), tr);
+      f.contentWindow.postMessage({ rh: 'start', lang: I18N.emuLang, core: sg.core, threads: sg.threads, netplay: true, rom: sg.rom, fileName: sg.fileName, gameId: sg.gid, state: sg.bootState || null, sram: sg.bootSram || null, bios: sg.bios || null, controls: sg.controls, owner: state.me.id }, gameOrigin(), tr);
       sg.rom = null; sg.bootState = null; sg.bootSram = null; sg.bios = null;
     } else if (m.rh === 'started') { sg.started = true; clearInterval(session.tickTimer); session.tickTimer = setInterval(playTick, 60000); playTick(); var st = $('#emu-status'); if (st) st.hidden = true; try { f.focus(); } catch (x) { /* fremder Ursprung */ } }
     else if (m.rh === 'slow') { var ss = SYS[sg.system]; if (ss && ss.altCore && ss.altReady && sg.core === ss.core && !sg.slowHint) { sg.slowHint = true; toast('Läuft das Spiel ruckelig? Im Spieldetail kannst du „Schnell“ wählen.'); } }
@@ -1423,6 +1429,10 @@
 
     if (t.name === 'theme') { state.theme = t.value; local.set('theme', state.theme); applyTheme(); toast('Farbschema gespeichert'); return; }
     if (t.name === 'tvmode') { state.tvMode = t.value; local.set('tvMode', t.value); state.tvExit = false; toast(t.value === 'auto' ? 'Fernseher-Modus startet mit dem Gamepad' : t.value === 'always' ? 'RetroHub startet in der Fernseher-Ansicht' : 'Fernseher-Modus nur über den Knopf'); return; }
+    if (t.id === 'st-lang') {
+      var lv = t.value; t.disabled = true;
+      api('PATCH', '/api/me', { lang: lv }).then(function (r) { state.me = r.user; if (I18N.set(lv)) { toast('Sprache wird gewechselt …'); setTimeout(function () { location.reload(); }, 300); } else { t.disabled = false; toast('Gespeichert'); } }, function (e) { t.disabled = false; errToast(e); }); return;
+    }
     if (t.id === 'st-motion') { state.reduceMotion = t.checked; local.set('reduceMotion', t.checked); applyTheme(); toast(t.checked ? 'Bewegungen reduziert' : 'Bewegungen normal'); return; }
     if (t.name === 'gamecache') { local.set('gameCache', t.value); (t.value === 'off' ? GC.clear() : Promise.resolve()).then(renderGc); toast(t.value === 'off' ? 'Spiele werden nicht mehr behalten' : 'Zuletzt gespielte Spiele werden behalten'); return; }
     if (t.id === 'gc-limit') { local.set('gameCacheMB', Number(t.value)); toast('Höchstens ' + t.selectedOptions[0].textContent + ' auf diesem Gerät'); GC.trim().then(renderGc); return; }

@@ -5,6 +5,10 @@
   'use strict';
   var appOrigins = [location.protocol + '//' + location.hostname, location.protocol + '//' + location.hostname + (location.protocol === 'https:' ? ':443' : ':80')];
   var APP = appOrigins[0], started = false, booted = false, pendingSram = null, pendingState = null;
+  // Eigene Hinweise der Brücke auf Englisch (10.0); Meldungen an die App übersetzt die App selbst
+  var EN = { 'Lade Emulator …': 'Loading emulator …', 'Emulator-Dateien fehlen.': 'Emulator files missing.', 'Zum Starten tippen': 'Tap to start',
+    'Diskette': 'floppy disk', 'Diskette oder Kassette': 'floppy disk or cassette' }, lang = 'de';
+  function L(s) { return lang === 'en' && EN[s] ? EN[s] : s; }
   // EmulatorJS fragt im Debug-Modus beim Hersteller nach Updates. Diese eine Abfrage lokal beantworten,
   // statt sie (von der CSP blockiert) mit Fehlermeldung scheitern zu lassen. Andere Anfragen bleiben unverändert.
   var realFetch = window.fetch.bind(window);
@@ -18,10 +22,11 @@
   // Netplay-Bildtakt: EmulatorJS erwartet, dass Emscripten nach jedem Bild Module.postMainLoop aufruft.
   // Die Kerne von EmulatorJS 4.2.3 tun das nicht mehr – ohne Takt sendet der Gastgeber nichts und der Gast wartet.
   // RetroHub ruft die Netplay-Bildschleife daher selbst auf: einmal je neuem Bild (an der Bildnummer erkannt).
-  var realRAF = window.requestAnimationFrame.bind(window), lastNetFrame = -1;
+  var realRAF = window.requestAnimationFrame.bind(window), lastNetFrame = -1, grabWaiters = [];
   window.requestAnimationFrame = function (cb) {
     return realRAF(function (ts) {
       cb(ts);
+      if (grabWaiters.length) grabNow();
       var em = window.EJS_emulator;
       if (!em || !em.isNetplay || !em.Module || typeof em.Module.postMainLoop !== 'function' || !em.gameManager) return;
       var n; try { n = em.gameManager.getFrameNum(); } catch (e) { return; }
@@ -47,8 +52,47 @@
   function thumb() {
     // Das Vorschaubild entsteht nur bei laufender Emulation: kurz fortsetzen, danach Pausenzustand wiederherstellen.
     var em = window.EJS_emulator, wasPaused = em.paused; if (wasPaused) em.play();
-    var shot = Promise.race([gm().screenshot(), new Promise(function (res) { setTimeout(function () { res(null); }, 2500); })]);
+    var shot = screenshot();
     return shot.then(function (png) { if (wasPaused) em.pause(); return png ? makeThumb(png).catch(function () { return null; }) : null; }, function () { if (wasPaused) em.pause(); return null; });
+  }
+  /* Ersatz-Bildschirmfoto (10.0): Manche Kerne (Mupen64Plus-Next) liefern ein schwarzes Bild, weil WebGL den Bildpuffer
+     nach dem Anzeigen leert. Direkt nach dem Zeichnen (im selben Bildtakt) ist er noch gefüllt – dort wird abgelesen. */
+  function grabNow() {
+    var list = grabWaiters; grabWaiters = [];
+    var em = window.EJS_emulator, src = em && em.canvas, c = document.createElement('canvas');
+    if (!src || !src.width || !src.height) { list.forEach(function (w) { w(null); }); return; }
+    // Nur das Spielbild (mittig im Seitenverhältnis des Kerns), ohne schwarze Ränder
+    var ar = 0; try { ar = Number(em.gameManager.getVideoDimensions('aspect')) || 0; } catch (e) { ar = 0; }
+    var w = src.width, h = src.height; if (ar > 0) { if (w / h > ar) w = Math.round(h * ar); else h = Math.round(w / ar); }
+    c.width = w; c.height = h;
+    try { c.getContext('2d').drawImage(src, (src.width - w) / 2, (src.height - h) / 2, w, h, 0, 0, w, h); } catch (e) { list.forEach(function (w) { w(null); }); return; }
+    c.toBlob(function (b) {
+      if (!b) { list.forEach(function (w) { w(null); }); return; }
+      b.arrayBuffer().then(function (ab) { var u = new Uint8Array(ab); list.forEach(function (w) { w(u); }); }, function () { list.forEach(function (w) { w(null); }); });
+    }, 'image/png');
+  }
+  function canvasShot() {
+    return new Promise(function (res) {
+      var done = false, w = function (u) { if (!done) { done = true; res(u); } };
+      grabWaiters.push(w);
+      setTimeout(function () { if (!done) grabNow(); }, 1000); // Kern zeichnet ohne requestAnimationFrame: direkt ablesen
+    });
+  }
+  // Fast schwarzes Bild erkennen (alle Stichproben unter 8 von 255)
+  function isBlack(png) {
+    return createImageBitmap(new Blob([png], { type: 'image/png' })).then(function (img) {
+      var c = document.createElement('canvas'); c.width = 32; c.height = 24; var x = c.getContext('2d'); x.drawImage(img, 0, 0, 32, 24);
+      var d = x.getImageData(0, 0, 32, 24).data; for (var i = 0; i < d.length; i += 4) if (d[i] > 8 || d[i + 1] > 8 || d[i + 2] > 8) return false;
+      return true;
+    }, function () { return true; });
+  }
+  // Bild des Kerns; ist es leer oder schwarz, das Bild vom Canvas nehmen
+  function screenshot() {
+    var shot = Promise.race([gm().screenshot(), new Promise(function (res) { setTimeout(function () { res(null); }, 2500); })]).catch(function () { return null; });
+    return shot.then(function (png) {
+      if (!png || !png.length) return canvasShot();
+      return isBlack(png).then(function (black) { return black ? canvasShot().then(function (alt) { return alt || png; }) : png; });
+    });
   }
   function writeSram(data) {
     try {
@@ -63,7 +107,8 @@
   function diskHint(core, fileName) {
     if (SLOW_CORES.indexOf(core) === -1 || !SLOW_MEDIA.test(String(fileName || ''))) return;
     var el = document.getElementById('hint');
-    el.textContent = 'Das Spiel wird von ' + (core === 'puae' ? 'Diskette' : 'Diskette oder Kassette') + ' geladen – wie am Original dauert das bis zu 40 Sekunden.';
+    var media = L(core === 'puae' ? 'Diskette' : 'Diskette oder Kassette');
+    el.textContent = lang === 'en' ? 'The game is loading from ' + media + ' – like on the original this takes up to 40 seconds.' : 'Das Spiel wird von ' + media + ' geladen – wie am Original dauert das bis zu 40 Sekunden.';
     el.hidden = false; setTimeout(function () { el.hidden = true; }, 40000);
   }
   // Manche Browser (z. B. Safari) geben Ton und damit die Emulation erst nach einer Berührung frei.
@@ -73,7 +118,7 @@
     var first = frameNum();
     setTimeout(function () {
       if (frameNum() !== first || (window.EJS_emulator && window.EJS_emulator.paused)) return;
-      var el = document.getElementById('msg'); el.textContent = 'Zum Starten tippen'; el.className = 'tap'; el.hidden = false;
+      var el = document.getElementById('msg'); el.textContent = L('Zum Starten tippen'); el.className = 'tap'; el.hidden = false;
       var go = function () {
         el.hidden = true; el.className = '';
         try { var em = window.EJS_emulator, ctx = em.Module && em.Module.AL && em.Module.AL.currentCtx; if (ctx && ctx.audioCtx && ctx.audioCtx.resume) ctx.audioCtx.resume(); em.play(); } catch (e) { /* Emulator setzt selbst fort */ }
@@ -121,10 +166,10 @@
       return r;
     };
   }
-  // Aktuelles Bild für ein Cover (9.6): volles PNG des Kerns; liefert der Kern keins (z. B. Mupen64Plus-Next), Fehler.
+  // Aktuelles Bild für ein Cover (9.6): volles PNG des Kerns, bei schwarzem Bild vom Canvas (10.0); sonst Fehler.
   function coverShot() {
     var em = window.EJS_emulator, wasPaused = em.paused; if (wasPaused) em.play();
-    var shot = Promise.race([gm().screenshot(), new Promise(function (res) { setTimeout(function () { res(null); }, 2500); })]);
+    var shot = screenshot();
     return shot.then(function (png) { if (wasPaused) em.pause(); if (!png || !png.length) throw new Error('Kein Bild verfügbar'); return png; }, function (e) { if (wasPaused) em.pause(); throw e; });
   }
   function boot(m) {
@@ -148,7 +193,9 @@
     if (m.core === 'dosbox_pure') window.EJS_defaultOptions = { dosbox_pure_savestate: 'on' };
     window.EJS_threads = !!m.threads;      // PPSSPP und DOSBox Pure benötigen Threads (SharedArrayBuffer)
     window.EJS_disableDatabases = true;
-    window.EJS_language = 'de-GER';
+    lang = m.lang === 'en-US' ? 'en' : 'de';
+    if (lang === 'de') window.EJS_language = 'de-GER'; // Englisch ist die eingebaute Sprache von EmulatorJS
+    document.documentElement.lang = lang;
     window.EJS_color = '#7AA2D6';
     window.EJS_Buttons = { saveState: false, loadState: false, quickSave: false, quickLoad: false, saveSavFiles: false, loadSavFiles: false, netplay: !!m.netplay, cacheManager: false, exitEmulation: false, screenRecord: false };
     window.EJS_onGameStart = function () {
@@ -161,9 +208,9 @@
       ensureRunning();
       watchSpeed();
     };
-    msg('Lade Emulator …');
+    msg(L('Lade Emulator …'));
     var s = document.createElement('script'); s.src = '/_emu/ejs/loader.js';
-    s.onerror = function () { post({ rh: 'error', message: 'Emulator-Dateien fehlen – Admin: Emulatoren laden' }); msg('Emulator-Dateien fehlen.'); };
+    s.onerror = function () { post({ rh: 'error', message: 'Emulator-Dateien fehlen – Admin: Emulatoren laden' }); msg(L('Emulator-Dateien fehlen.')); };
     document.body.appendChild(s);
     // Startfehler von EmulatorJS erkennen und an die App melden
     var watch = setInterval(function () {

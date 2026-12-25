@@ -6,7 +6,7 @@ Danke für dein Interesse an RetroHub! Fehlermeldungen, Testberichte von echter 
 
 - **Keine Spieldateien:** Bitte niemals ROMs, BIOS-Dateien, Disc-Abbilder oder Links darauf in Issues, Pull Requests oder Tests. Für Tests eignen sich selbst erzeugte Dateien oder frei lizenzierte Homebrew-Programme, die nicht ins Repository kommen.
 - **Sicherheitslücken** bitte vertraulich melden (siehe [SECURITY.md](SECURITY.md)).
-- Die Oberfläche ist auf Deutsch; Texte bitte klar und ohne Fachjargon formulieren.
+- Die Oberfläche ist auf Deutsch geschrieben; Texte bitte klar und ohne Fachjargon formulieren. Jeder neue Text braucht einen englischen Eintrag in `web/assets/i18n/en.json` (deutscher Text als Schlüssel, `{0}` für Werte); `npm run check` meldet fehlende. Namen und Nutzertexte mit `translate="no"` vor der Übersetzung schützen.
 
 ## Entwicklungsumgebung
 

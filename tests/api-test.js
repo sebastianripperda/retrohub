@@ -131,6 +131,11 @@ async function portalTests() {
     check('Portal: danach Anmeldung mit Passwort möglich', r.status === 200);
     r = await call('PATCH', '/api/me', { newPassword: 'nochmalneu1' }, [anna2]);
     check('Portal: zweites Ändern verlangt das aktuelle Passwort', r.status === 403);
+    // Sprache der Oberfläche im Konto (10.0)
+    r = await call('GET', '/api/session', null, [anna2]); check('Sprache: Standard „auto“', r.body.user && r.body.user.lang === 'auto');
+    r = await call('PATCH', '/api/me', { lang: 'en' }, [anna2]); check('Sprache: Englisch wird gespeichert', r.status === 200 && r.body.user.lang === 'en');
+    r = await call('PATCH', '/api/me', { lang: 'fr' }, [anna2]); check('Sprache: unbekannte Sprache abgelehnt', r.status === 400);
+    r = await call('PATCH', '/api/me', { lang: 'auto' }, [anna2]); check('Sprache: zurück auf „auto“', r.status === 200 && r.body.user.lang === 'auto');
 
     r = await call('GET', '/api/session', null, null, RU('admin', { 'X-Forwarded-Proto': 'https' }));
     check('Portal: Cookie bei HTTPS mit Secure', r.setCookies.some((c) => c.startsWith('rh_session=') && /; Secure/.test(c)));

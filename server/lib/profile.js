@@ -10,6 +10,8 @@ const { LIMITS, hm, playStatus, history, week, weekOffset, addBonus } = require(
 route('PATCH', '/api/me', {}, async (req, u, b) => {
   if (b.display !== undefined) { const d = clean(b.display, 24); if (!d) fail(400, 'Anzeigename fehlt'); u.display = d; }
   if (b.color !== undefined) { if (!COLORS.includes(b.color)) fail(400, 'Farbe nicht erlaubt'); u.color = b.color; }
+  // Sprache der Oberfläche (10.0): auto = Sprache des Browsers
+  if (b.lang !== undefined) { if (!['auto', 'de', 'en'].includes(b.lang)) fail(400, 'Sprache nicht erlaubt'); if (b.lang === 'auto') delete u.lang; else u.lang = b.lang; }
   if (b.newPassword !== undefined) {
     if (u.pwHash && !(await verifyPw(String(b.currentPassword || ''), u.pwHash))) fail(403, 'Aktuelles Passwort ist falsch');
     u.pwHash = await hashPw(validPw(b.newPassword, u.role === 'child' ? 4 : 8));

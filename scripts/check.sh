@@ -7,7 +7,7 @@ command -v shellcheck >/dev/null || { echo "shellcheck fehlt – bitte installie
 echo "==> ShellCheck"
 shellcheck install.sh lib/*.sh tools/*.sh scripts/*.sh
 echo "==> JavaScript-Syntax"
-find server tools web emu tests scripts -name '*.js' -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
+find server tools web emu tests scripts \( -name '*.js' -o -name '*.mjs' \) -not -path '*/node_modules/*' -print0 | xargs -0 -n1 node --check
 echo "==> CSS"
 node -e "const t=require('css-tree');const e=[];t.parse(require('fs').readFileSync('web/assets/app.css','utf8'),{onParseError:x=>e.push(x.message)});if(e.length){console.error(e);process.exit(1)}"
 echo "==> JSON"

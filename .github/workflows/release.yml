@@ -33,6 +33,7 @@ jobs:
           (cd server && npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
           npm run check
           npm test
+          npm run test:ui
       - name: Archiv und signiertes Update-Paket bauen
         env:
           RETROHUB_SIGNING_KEY: ${{ secrets.RETROHUB_SIGNING_KEY }}

@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   check:
-    name: Statische Prüfungen und Backend-Test
+    name: Statische Prüfungen, Backend- und Oberflächentest
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -30,6 +30,8 @@ jobs:
         run: npm run check
       - name: Backend-Test
         run: npm test
+      - name: Oberflächentest im Browser (Chrome des Runners)
+        run: npm run test:ui
       - name: Release-Archiv probeweise bauen
         run: npm run build
       - name: Installer-Trockenlauf gegen das gebaute Archiv (ohne Proxmox, nur Paketprüfung)

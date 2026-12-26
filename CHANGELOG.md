@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 10.2.1
+
+### Behoben
+- Ein gesperrtes Admin-Konto ließ sich nicht löschen oder zum Mitglied herabstufen, wenn es nur noch einen aktiven Admin gab.
+
+### Entwicklung
+- Neuer Oberflächentest im echten Browser (`npm run test:ui`): spielt Admin, Mitglied und Kinderprofil durch und prüft jede Ansicht auf Beschriftungen, Überschriften, Layout und Fehler in der Konsole. Läuft bei jedem Push und vor jedem Release.
+
 ## 10.2.0
 
 ### Neu

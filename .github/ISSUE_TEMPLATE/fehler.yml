@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: RetroHub-Version
-      placeholder: z. B. 10.2.0
+      placeholder: z. B. 10.2.1
     validations:
       required: true
   - type: dropdown

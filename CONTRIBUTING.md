@@ -15,23 +15,24 @@ npm ci
 (cd server && npm ci --omit=dev)
 npm run check
 npm test
+npm run test:ui   # Oberflächentest im Browser
 ```
 
-Benötigt: Node.js ≥ 18, npm, `shellcheck`, `unzip`.
+Benötigt: Node.js ≥ 18, npm, `shellcheck`, `unzip`; für `test:ui` Chrome oder Chromium (anderer Pfad: `CHROME=<pfad>`).
 
 ## Richtlinien für Code
 
 - Kein Build-Schritt, keine Frameworks in der Oberfläche; neue Laufzeit-Abhängigkeiten nur nach Absprache.
 - Barrierefreiheit: Bedienbar per Tastatur, sinnvolle Beschriftungen für Screenreader, Touch-Ziele mindestens 44 px, ausreichender Kontrast in hellem und dunklem Modus.
 - Sicherheit: Content-Security-Policy nicht aufweichen, keine Anfragen ins Internet zur Laufzeit (Ausnahmen: „Von URL“ und die Versionsprüfung, beide nur durch Admins; siehe SECURITY.md), Eingaben serverseitig prüfen.
-- Neue Funktionen bekommen Prüfungen in `tests/api-test.js`.
+- Neue Funktionen bekommen Prüfungen in `tests/api-test.js`; neue oder geänderte Ansichten zusätzlich in `tests/ui-test.mjs`. Der Oberflächentest startet einen eigenen Server mit leerem Datenordner, spielt Admin, Mitglied und Kinderprofil im echten Browser durch und prüft auf jeder Ansicht Beschriftungen, Überschriften, Layout und Konsole. Emulatoren startet er nicht, dafür gibt es `emutest.mjs`.
 - Änderungen an Emulatoren oder an der Emulatorbrücke (`emu/`, `games/sources.json`) im echten Browser prüfen: `node scripts/emutest.mjs --app https://<adresse> --session <rh_session>` startet jedes spielbereite Spiel und prüft Start, Bildrate, Bild, Eingaben und Spielstände (braucht Chrome oder Chromium; am besten mit einem eigenen Testkonto).
 - Shell-Skripte müssen ShellCheck ohne Befund bestehen.
 
 ## Pull Requests
 
 1. Fork anlegen, Branch erstellen.
-2. Änderung mit Test, `npm run check` und `npm test` lokal ausführen.
+2. Änderung mit Test, `npm run check`, `npm test` und `npm run test:ui` lokal ausführen.
 3. Sichtbare Änderungen in `CHANGELOG.md` eintragen.
 4. Pull Request mit kurzer Beschreibung öffnen.
 

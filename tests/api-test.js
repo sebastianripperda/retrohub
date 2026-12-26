@@ -537,6 +537,11 @@ function rhpkg(version, opt) {
     const backup = r.body;
     r = await req('PATCH', '/api/admin/users/' + jid, { disabled: true }, A); r = await req('GET', '/api/me/data', null, J); check('Sperren beendet Sitzungen sofort', r.status === 401);
     r = await req('PATCH', '/api/admin/users/' + aid, { role: 'user' }, A); check('Letzter Admin kann nicht herabgestuft werden', r.status === 409);
+    { const ga = await req('POST', '/api/admin/users', { name: 'altadmin', password: 'passwort12', role: 'admin' }, A); const gid2 = ga.body.user.id;
+      await req('PATCH', '/api/admin/users/' + gid2, { disabled: true }, A);
+      r = await req('PATCH', '/api/admin/users/' + gid2, { role: 'user' }, A); check('Gesperrter Admin lässt sich herabstufen (ein aktiver Admin bleibt)', r.status === 200, r.status);
+      await req('PATCH', '/api/admin/users/' + gid2, { role: 'admin' }, A);
+      r = await req('DELETE', '/api/admin/users/' + gid2, null, A); check('Gesperrter Admin lässt sich löschen (ein aktiver Admin bleibt)', r.status === 200, r.status); }
     r = await req('POST', '/api/register', { name: 'nachher', password: 'passwort12' });
     r = await req('POST', '/api/admin/restore', backup, A); check('Restore stellt Stand wieder her, Sicherung davor', r.status === 200 && r.body.users === 3 && /vor-restore/.test(r.body.backupBefore));
     { let bb = {}; try { bb = JSON.parse(fs.readFileSync(path.join(DATA, 'data', 'backups', r.body.backupBefore), 'utf8')); } catch (e) { /* fehlt */ }

@@ -1,5 +1,5 @@
 'use strict';
-/* RetroHub-Server 10.2.0 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
+/* RetroHub-Server 10.2.1 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
    Lauscht nur auf 127.0.0.1; nginx stellt /api und /ws nach außen bereit. */
 const http = require('http');
 const { VERSION, DATA, PORT, BIND } = require('./lib/config');

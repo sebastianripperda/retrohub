@@ -8,6 +8,7 @@ SHA256SUMS
 # Laufzeitdaten und Testreste
 /data/
 *.log
+/tests/.ui-out/
 .restore-*
 # Systemdateien
 .DS_Store

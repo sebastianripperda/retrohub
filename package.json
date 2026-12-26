@@ -1,6 +1,6 @@
 {
   "name": "retrohub",
-  "version": "10.2.0",
+  "version": "10.2.1",
   "private": true,
   "description": "Lokale Retro-Spielesammlung für Proxmox LXC – Emulatoren im Browser, offline im Heimnetz",
   "license": "MIT",
@@ -8,6 +8,7 @@
   "scripts": {
     "check": "bash scripts/check.sh",
     "test": "node tests/api-test.js",
+    "test:ui": "node tests/ui-test.mjs",
     "build": "bash scripts/build-release.sh"
   },
   "devDependencies": {

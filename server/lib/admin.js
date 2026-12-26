@@ -33,12 +33,12 @@ route('PATCH', '/api/admin/users/:id', { role: 'admin' }, async (req, u, b, res,
   const t = D().users[p.id]; if (!t) fail(404, 'Konto nicht gefunden'); let temp = null;
   if (b.role !== undefined) {
     if (!['user', 'admin'].includes(b.role) || t.role === 'child') fail(400, 'Rolle nicht erlaubt');
-    if (t.role === 'admin' && b.role !== 'admin' && admins().length <= 1) fail(409, 'Der letzte Admin kann nicht herabgestuft werden');
+    if (t.role === 'admin' && !t.disabled && b.role !== 'admin' && admins().length <= 1) fail(409, 'Der letzte Admin kann nicht herabgestuft werden');
     t.role = b.role; audit(u, 'rolle-geändert', t.name + ' → ' + b.role);
   }
   if (b.disabled !== undefined) {
     if (t.id === u.id) fail(409, 'Du kannst dich nicht selbst sperren');
-    if (b.disabled && t.role === 'admin' && admins().length <= 1) fail(409, 'Der letzte Admin kann nicht gesperrt werden');
+    if (b.disabled && t.role === 'admin' && !t.disabled && admins().length <= 1) fail(409, 'Der letzte Admin kann nicht gesperrt werden');
     t.disabled = !!b.disabled; if (t.disabled) killSessions(t.id); audit(u, t.disabled ? 'konto-gesperrt' : 'konto-entsperrt', t.name);
   }
   if (b.display !== undefined) { const dsp = clean(b.display, 24); if (!dsp) fail(400, 'Anzeigename fehlt'); audit(u, 'anzeigename-geändert', t.name + ': ' + t.display + ' → ' + dsp); t.display = dsp; }
@@ -49,7 +49,7 @@ route('PATCH', '/api/admin/users/:id', { role: 'admin' }, async (req, u, b, res,
 });
 route('DELETE', '/api/admin/users/:id', { role: 'admin' }, (req, u, b, res, p) => {
   const t = D().users[p.id]; if (!t) fail(404, 'Konto nicht gefunden'); if (t.id === u.id) fail(409, 'Du kannst dich nicht selbst löschen');
-  if (t.role === 'admin' && admins().length <= 1) fail(409, 'Der letzte Admin kann nicht gelöscht werden');
+  if (t.role === 'admin' && !t.disabled && admins().length <= 1) fail(409, 'Der letzte Admin kann nicht gelöscht werden');
   deleteUser(t); audit(u, 'konto-gelöscht', t.name); return { ok: true };
 });
 route('GET', '/api/admin/settings', { role: 'admin' }, () => D().settings);

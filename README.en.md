@@ -52,6 +52,7 @@ The installer prints the address and a **setup code** used to create the first (
 npm ci && (cd server && npm ci --omit=dev)
 npm run check   # ShellCheck, JS syntax, CSS, version consistency
 npm test        # backend test suite
+npm run test:ui # UI test in a real browser (needs Chrome/Chromium)
 npm run build   # release archive in dist/
 ```
 

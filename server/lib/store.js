@@ -25,10 +25,11 @@ class Store {
     fs.renameSync(tmp, this.file);
   }
   snapshot(includeSessions) { const d = JSON.parse(JSON.stringify(this.data)); if (!includeSessions) d.sessions = {}; return d; }
-  backup(reason) {
+  // extra: weitere Felder der Sicherung (z. B. saves), siehe serverBackup() in admin.js
+  backup(reason, extra) {
     const name = 'retrohub-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + reason + '.json';
     const file = path.join(this.backupDir, name);
-    fs.writeFileSync(file, JSON.stringify({ app: 'RetroHub', kind: 'server-backup', createdAt: new Date().toISOString(), data: this.snapshot(false) }), { mode: 0o600 });
+    fs.writeFileSync(file, JSON.stringify(Object.assign({ app: 'RetroHub', kind: 'server-backup', createdAt: new Date().toISOString(), data: this.snapshot(false) }, extra || {})), { mode: 0o600 });
     const all = fs.readdirSync(this.backupDir).filter((f) => f.endsWith('.json')).sort();
     while (all.length > 14) fs.unlinkSync(path.join(this.backupDir, all.shift()));
     return name;

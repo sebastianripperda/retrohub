@@ -1,5 +1,13 @@
 # Änderungsprotokoll
 
+## 10.2.0
+
+### Neu
+- **Spielstände in der täglichen Sicherung:** Die automatischen Sicherungen auf dem Server (täglich, manuell und vor jeder Wiederherstellung) enthalten jetzt alle Spielstände; die letzten 14 bleiben. Belegen die Spielstände mehr als 32 MB, enthält die Sicherung wie bisher nur Konten und Einstellungen.
+
+### Behoben
+- Wurde eine falsche Sicherungsdatei eingespielt, waren die bisherigen Spielstände verloren, weil die Sicherung davor sie nicht enthielt.
+
 ## 10.1.0
 
 ### Neu

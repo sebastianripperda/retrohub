@@ -13,6 +13,14 @@ const { sockets, userSockets, couches, netRooms, broadcast, closeCouch } = requi
 const { LIB_DIR, BIOS_DIR, installedCores, lib, COVER_DIR } = require('./games');
 const { savesSnapshot, restoreSaves } = require('./saves');
 
+/* Server-Sicherung mit Spielständen (seit 10.2). Obergrenze, damit die Datei unter der Upload-Grenze von 50 MB bleibt;
+   darüber enthält die Sicherung nur Konten und Einstellungen und vermerkt savesOmitted. */
+const SAVES_BACKUP_MAX = 32 * 1024 * 1024;
+function serverBackup(reason) {
+  const saves = savesSnapshot(); const size = saves.reduce((a, x) => a + x.gz.length, 0);
+  return store.backup(reason, size <= SAVES_BACKUP_MAX ? { version: VERSION, saves } : { version: VERSION, savesOmitted: saves.length });
+}
+
 /* Administration */
 const admins = () => Object.values(D().users).filter((x) => x.role === 'admin' && !x.disabled);
 route('GET', '/api/admin/users', { role: 'admin' }, () => ({ users: Object.values(D().users).map((x) => Object.assign(pub(x), { disabled: !!x.disabled, createdAt: x.createdAt, lastLogin: x.lastLogin || null, online: userSockets.has(x.id) })) }));
@@ -61,12 +69,12 @@ route('GET', '/api/admin/system', { role: 'admin' }, () => {
   };
 });
 route('GET', '/api/admin/backup', { role: 'admin' }, (req, u, b, res) => {
-  const name = store.backup('download'); audit(u, 'backup-erstellt', name);
+  const name = serverBackup('download'); audit(u, 'backup-erstellt', name);
   const body = JSON.stringify({ app: 'RetroHub', kind: 'server-backup', version: VERSION, createdAt: new Date().toISOString(), data: store.snapshot(false), saves: savesSnapshot() });
   res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Disposition': 'attachment; filename="' + name + '"' });
   res.end(body); return undefined;
 });
-route('POST', '/api/admin/backups', { role: 'admin' }, (req, u) => { const name = store.backup('manuell'); audit(u, 'backup-erstellt', name); return { name, backups: store.listBackups() }; });
+route('POST', '/api/admin/backups', { role: 'admin' }, (req, u) => { const name = serverBackup('manuell'); audit(u, 'backup-erstellt', name); return { name, backups: store.listBackups() }; });
 function validateBackup(b) {
   const d = b && b.data;
   if (!b || b.app !== 'RetroHub' || b.kind !== 'server-backup' || !d || typeof d.users !== 'object' || !Array.isArray(d.friendships)) fail(400, 'Datei ist kein RetroHub-Server-Backup');
@@ -77,7 +85,7 @@ route('POST', '/api/admin/restore', { role: 'admin', limit: 50 * 1024 * 1024 }, 
   const d = b && b.data;
   if (!b || b.app !== 'RetroHub' || b.kind !== 'server-backup' || !d || typeof d.users !== 'object' || !Array.isArray(d.friendships)) fail(400, 'Datei ist kein RetroHub-Server-Backup');
   if (!Object.values(d.users).some((x) => x && x.role === 'admin' && !x.disabled)) fail(400, 'Backup enthält kein aktives Admin-Konto');
-  const before = store.backup('vor-restore');
+  const before = serverBackup('vor-restore');
   store.replace(d); if (Array.isArray(b.saves)) restoreSaves(b.saves); audit(u, 'restore', 'Sicherung vorher: ' + before + (Array.isArray(b.saves) ? ', ' + b.saves.length + ' Spielstände' : ''));
   for (const ws of sockets.keys()) ws.close(4002, 'Daten wiederhergestellt');
   for (const c of [...couches.values()]) closeCouch(c);
@@ -153,7 +161,7 @@ route('POST', '/api/admin/restore/full', { role: 'admin', raw: true }, (req, u) 
       fs.mkdirSync(stage, { mode: 0o700 }); const n = extractTar(tmp, stage);
       const jf = path.join(stage, 'retrohub-backup.json'); if (!fs.existsSync(jf)) throw new HttpError(400, 'Archiv enthält keine retrohub-backup.json');
       let b; try { b = JSON.parse(fs.readFileSync(jf, 'utf8')); } catch (e) { throw new HttpError(400, 'retrohub-backup.json ist beschädigt'); }
-      const d = validateBackup(b); const before = store.backup('vor-vollrestore');
+      const d = validateBackup(b); const before = serverBackup('vor-vollrestore');
       for (const [dir, sub] of [[LIB_DIR, 'library'], [BIOS_DIR, 'bios']]) {
         const old = dir + '.alt-' + Date.now(); if (fs.existsSync(dir)) fs.renameSync(dir, old);
         if (fs.existsSync(path.join(stage, sub))) fs.renameSync(path.join(stage, sub), dir); else fs.mkdirSync(dir, { recursive: true, mode: 0o750 });
@@ -182,7 +190,7 @@ route('POST', '/api/admin/games/install', { role: 'admin' }, (req, u, b) => {
 });
 
 /* Tägliche Sicherung */
-function autoBackup() { const b = store.listBackups()[0]; const ts = b ? fs.statSync(path.join(store.backupDir, b.name)).mtimeMs : 0; if (now() - ts > 864e5) log('Automatische Sicherung:', store.backup('auto')); }
+function autoBackup() { const b = store.listBackups()[0]; const ts = b ? fs.statSync(path.join(store.backupDir, b.name)).mtimeMs : 0; if (now() - ts > 864e5) log('Automatische Sicherung:', serverBackup('auto')); }
 setInterval(autoBackup, 3600e3).unref();
 
 module.exports = { autoBackup };

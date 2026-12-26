@@ -539,6 +539,8 @@ function rhpkg(version, opt) {
     r = await req('PATCH', '/api/admin/users/' + aid, { role: 'user' }, A); check('Letzter Admin kann nicht herabgestuft werden', r.status === 409);
     r = await req('POST', '/api/register', { name: 'nachher', password: 'passwort12' });
     r = await req('POST', '/api/admin/restore', backup, A); check('Restore stellt Stand wieder her, Sicherung davor', r.status === 200 && r.body.users === 3 && /vor-restore/.test(r.body.backupBefore));
+    { let bb = {}; try { bb = JSON.parse(fs.readFileSync(path.join(DATA, 'data', 'backups', r.body.backupBefore), 'utf8')); } catch (e) { /* fehlt */ }
+      check('Server-Sicherung vor Restore enthält Spielstände', Array.isArray(bb.saves) && bb.saves.length === 3 && bb.saves.some((x) => x.kind === 'bin'), (bb.saves || []).length + ' Spielstände'); }
     r = await req('GET', '/api/admin/users', null, A); check('Nach Restore: Sitzungen gelöscht (neu anmelden)', r.status === 401);
     r = await req('POST', '/api/login', { name: 'admin', password: 'sehrgeheim1' }); const A2 = r.cookie;
     r = await req('POST', '/api/login', { name: 'jonas', password: 'passwort12' }); r = await req('GET', '/api/saves/g' + romId + '/1', null, r.cookie);

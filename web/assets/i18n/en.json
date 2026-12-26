@@ -907,7 +907,7 @@
  "System{0}": "System{0}",
  "Systeme in der Sammlung": "Systems in the collection",
  "Tagesgrenze": "Daily limit",
- "Täglich legt der Server automatisch eine Sicherung der Konten und Einstellungen an (ohne Spielstände). „Sicherung herunterladen“ enthält zusätzlich alle Spielstände. Spieldateien, BIOS und Emulatoren sichert vzdump.": "Every day the server automatically creates a backup of accounts and settings (without save states). “Download backup” also contains all save states. Game files, BIOS and emulators are backed up by vzdump.",
+ "Täglich legt der Server automatisch eine Sicherung der Konten, Einstellungen und Spielstände an (die letzten 14 bleiben). „Sicherung herunterladen“ enthält dasselbe als Datei. Spieldateien, BIOS und Emulatoren sichert vzdump.": "Every day the server automatically creates a backup of accounts, settings and save states (the last 14 are kept). “Download backup” contains the same as a file. Game files, BIOS and emulators are backed up by vzdump.",
  "Tastenbelegung in deinem Konto gespeichert": "Button mapping saved in your account",
  "Tastenbelegung zurücksetzen?": "Reset button mapping?",
  "Teilnehmer {0}": "Participant {0}",

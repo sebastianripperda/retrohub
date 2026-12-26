@@ -1,7 +1,7 @@
-/* RetroHub 10.0.0 – Service Worker (9.7): macht RetroHub installierbar und zeigt ohne Verbindung eine eigene Seite.
+/* RetroHub 10.1.0 – Service Worker (9.7): macht RetroHub installierbar und zeigt ohne Verbindung eine eigene Seite.
    Er hält nur die Seite „nicht erreichbar“ und ihre Dateien vor. API, WebSocket, Spiele und Emulator laufen nie über ihn. */
 'use strict';
-const V = '10.0.0';
+const V = '10.1.0';
 const CACHE = 'rh-shell-' + V;
 const SHELL = ['/offline.html', '/assets/app.css?v=' + V, '/assets/theme.js?v=' + V, '/assets/i18n.js?v=' + V, '/assets/i18n/en.json?v=' + V, '/assets/favicon.svg', '/assets/icons/icon-192.png'];
 

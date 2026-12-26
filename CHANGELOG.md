@@ -1,5 +1,14 @@
 # Änderungsprotokoll
 
+## 10.1.0
+
+### Neu
+- **Design „Graphit“ wie im Heimnetz-Portal HomeHub (ab 2.12):** ruhige Grautöne, flache Karten, kleinere Rundungen, Menüsymbole ohne Kästchen, Abschnittstitel in normaler Schreibung. RetroHub-Rot bleibt Markenfarbe. Bedienung und Abstände sind unverändert.
+- **Hinweis auf neue Versionen:** Gibt es eine neuere RetroHub-Version, zeigt ein Punkt an „Administration“ (auf dem Handy an „Mehr“) das an. Nur für Admins.
+
+### Behoben
+- Englische Oberfläche: Die Kern-Liste in der Administration zeigt „(fast)“ statt „(schnell)“, Paketgrößen mit Dezimalpunkt.
+
 ## 10.0.0
 
 ### Neu

@@ -1,4 +1,4 @@
-/* RetroHub 10.0.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 10.1.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -121,7 +121,7 @@
     var btn = $('#theme-toggle');
     btn.setAttribute('aria-label', dark ? 'Helles Farbschema verwenden' : 'Dunkles Farbschema verwenden');
     btn.innerHTML = icon(dark ? 'sun' : 'moon');
-    var meta = $('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', dark ? '#14171C' : '#F3F4F6');
+    var meta = $('meta[name="theme-color"]'); if (meta) meta.setAttribute('content', dark ? '#0F0F11' : '#F5F5F4');
     if (state.reduceMotion) document.documentElement.setAttribute('data-motion', 'reduce'); else document.documentElement.removeAttribute('data-motion');
   }
   if (mq && mq.addEventListener) mq.addEventListener('change', applyTheme);
@@ -235,7 +235,7 @@
     // Sprache aus dem Konto übernehmen; zeigt dieses Gerät eine andere, einmal neu laden
     if (user && user.lang && user.lang !== I18N.choice && I18N.set(user.lang)) { location.reload(); return; }
     if (user && user.lang) I18N.set(user.lang);
-    state.me = user; state.setupRequired = false; applyProfile(); setConn(false);
+    state.me = user; state.setupRequired = false; applyProfile(); setConn(false); checkUpdateDot();
     api('GET', '/api/session').then(applySession, function () { /* nicht kritisch */ });
     loadUserData().then(function () { RT.connect(); if (location.hash === '#anmelden' || !location.hash) go('home'); else route(true); }, errToast);
   }
@@ -824,7 +824,7 @@
     else if (sysUpd.startVersion && u && u.status && u.status.state === 'error') { sysUpd.startVersion = null; toast(u.status.message); }
   }
   function loadUpdate() {
-    Promise.all([api('GET', '/api/admin/update'), api('GET', '/api/admin/system-update').catch(function () { return null; })]).then(function (r) { renderUpdate(r[0], r[1]); },
+    Promise.all([api('GET', '/api/admin/update'), api('GET', '/api/admin/system-update').catch(function () { return null; })]).then(function (r) { state.updateAvail = !!(r[0].info && r[0].info.newer); markUpdate(); renderUpdate(r[0], r[1]); },
       function () { if (sysUpd.startVersion) { clearTimeout(sysUpd.timer); sysUpd.timer = setTimeout(loadUpdate, 2000); } }); // während des Neustarts ist der Server kurz weg
   }
   function sysUpdResult(r) {
@@ -1003,6 +1003,7 @@
     var links = [['favoriten', 'heart', 'Favoriten'], ['couch', 'tv', 'Couch-Modus'], ['turniere', 'trophy', 'Turniere'], ['chat', 'chat', 'Chat'], ['mitteilungen', 'bell', 'Mitteilungen'], ['profil', 'user', 'Profil'], ['einstellungen', 'settings', 'Einstellungen'], ['admin', 'shield', 'Administration']]
       .filter(function (l) { return !(ADULT_ONLY[l[0]] && state.me.role === 'child') && !(l[0] === 'admin' && state.me.role !== 'admin'); });
     $('#main').innerHTML = '<h1>Mehr</h1><nav aria-label="Weitere Bereiche" class="more-grid">' + links.map(function (l) { return '<a href="#' + l[0] + '">' + icon(l[1]) + l[2] + '</a>'; }).join('') + '</nav>';
+    markUpdate();
   };
   function pendingJoin() {
     var code = null; try { code = sessionStorage.getItem('rh.join'); } catch (e) { code = null; }
@@ -1517,6 +1518,21 @@
     $$('[data-adult]').forEach(function (a) { a.hidden = !!child; });
     $$('[data-admin]').forEach(function (a) { a.hidden = !admin; });
     setConn(state.online);
+  }
+  // Punkt an „Administration“ und „Mehr“, wenn eine neuere Version bereitsteht (nur Admins)
+  function markUpdate() {
+    var on = !!(state.me && state.me.role === 'admin' && state.updateAvail);
+    $$('a[href="#admin"], .bottomnav a[href="#mehr"]').forEach(function (a) {
+      var w = a.querySelector('.ico-upd'), svg = a.querySelector('svg.i');
+      if (on && !w && svg) {
+        w = document.createElement('span'); w.className = 'ico-upd'; svg.parentNode.insertBefore(w, svg); w.appendChild(svg);
+        w.insertAdjacentHTML('beforeend', '<span class="upd-dot" aria-hidden="true"></span><span class="sr-only">, Update verfügbar</span>');
+      } else if (!on && w) { w.parentNode.insertBefore(w.querySelector('svg.i'), w); w.remove(); }
+    });
+  }
+  function checkUpdateDot() {
+    if (!state.me || state.me.role !== 'admin') { state.updateAvail = false; markUpdate(); return; }
+    api('GET', '/api/admin/update').then(function (s) { state.updateAvail = !!(s.info && s.info.newer); markUpdate(); }, function () { /* nicht kritisch */ });
   }
 
   /* ---------- Start ---------- */

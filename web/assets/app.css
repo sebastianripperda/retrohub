@@ -1,5 +1,5 @@
-/* RetroHub 10.0.0 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
-   maßgeblich für das Aussehen ist zuletzt die Schicht „Statuslicht“ (9.3.0). Überschriebene Angaben wurden in 9.4.0 entfernt. */
+/* RetroHub 10.1.0 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
+   maßgeblich für das Aussehen sind die Schichten „Statuslicht“ (9.3.0) und „Graphit“ (10.1, wie HomeHub 2.12). Überschriebene Angaben wurden in 9.4.0 entfernt. */
 
 :root{
   
@@ -683,3 +683,71 @@ ol.steps li.run::before{content:"…";color:var(--muted)}
 .upd-pending p,.upd-steps p{margin:0}
 /* 10.0 Sprache: bis die Übersetzung geladen ist, nichts Deutsches aufblitzen lassen */
 html.i18n-wait body{visibility:hidden}
+.ico-upd{position:relative;display:inline-flex;flex:none}
+.upd-dot{position:absolute;top:-3px;right:-4px;width:10px;height:10px;border-radius:50%;background:var(--retro);box-shadow:0 0 0 2px var(--bg)}
+
+/* ===================== 10.1: Design „Graphit“ (wie HomeHub 2.12) ===================== */
+/* Graphit als ruhige Grundlage wie im Heimnetz-Portal: warme Grautöne, flache Karten, kleinere Rundungen,
+   Menüsymbole ohne Kästchen, Abschnittstitel ohne Versalien. RetroHub-Rot bleibt Markenfarbe
+   (aktiver Menüpunkt, Favorit, Hinweis-Punkt) und übernimmt die Rolle, die in HomeHub das Statuslicht hat. */
+:root,
+:root[data-theme="dark"]{
+  --radius:10px;
+  --bg:#0F0F11;--bg-2:#131315;--surface:#18181B;--surface-2:#1E1E22;--surface-3:#26262A;
+  --line:#25252A;--line-2:#33333A;
+  --text:#EDEDEF;--muted:#C4C4C8;--text-3:#8B8B93;
+  --accent:#EDEDEF;--on-accent:#111113;
+  --input-bg:#131315;
+  --shadow:0 0 0 1px rgba(0,0,0,.18),0 8px 24px -18px rgba(0,0,0,.8);
+  --sidebar-bg:#131315;
+  --glow-a:.12;
+}
+:root[data-theme="light"]{
+  --bg:#F5F5F4;--bg-2:#EFEEED;--surface:#FFFFFF;--surface-2:#FAFAF9;--surface-3:#F0EFEE;
+  --line:#E7E5E4;--line-2:#D6D3D1;
+  --text:#18181B;--muted:#3F3F46;--text-3:#6B6B73;
+  --accent:#18181B;--on-accent:#FAFAFA;
+  --input-bg:#FFFFFF;
+  --shadow:0 1px 2px rgba(24,24,27,.05),0 8px 22px -18px rgba(24,24,27,.3);
+  --sidebar-bg:#FAFAF9;
+  --glow-a:.16;
+}
+/* Logo neutral wie in HomeHub, ohne Leuchten */
+.brand{font-size:17px;font-weight:650;letter-spacing:0}
+.brand-mark{border-radius:8px;box-shadow:none}
+/* Menü: Symbole ohne Kästchen, aktiver Punkt mit schmalem roten Strich */
+.nav-group h2{font-size:11px;letter-spacing:.08em;padding:18px 10px 6px}
+.nav-link{min-height:40px;border-radius:6px;font-size:14px}
+.nav-link svg.i{width:26px;height:26px;padding:4px;background:none;border-radius:0}
+.nav-link[aria-current="page"]{background:linear-gradient(90deg,rgba(var(--retro-rgb),.14),rgba(var(--retro-rgb),.03));box-shadow:inset 2px 0 0 var(--retro)}
+.nav-link[aria-current="page"] svg.i{background:none;color:var(--retro-text)}
+/* Kopfleiste, Suche, Buttons */
+.search input,.icon-btn{border-radius:var(--radius)}
+.btn{border-radius:var(--radius);box-shadow:0 6px 16px -12px rgba(0,0,0,.6)}
+.btn.secondary{background:var(--surface)}
+.btn.small{border-radius:8px}
+/* Flache Karten */
+.panel,.cart{background:var(--surface);border-radius:var(--radius)}
+.cart:hover{transform:none;border-color:var(--line-2);box-shadow:var(--shadow)}
+.cart-open{border-radius:var(--radius)}
+.cart-label,.fav{border-radius:8px}
+.cart-title{font-weight:600}
+.stat{border-radius:8px}
+.toast{border-radius:var(--radius)}
+.auth-box{border-radius:14px}
+.portal-box{border-radius:var(--radius)}
+.field input,.field select,.field textarea{border-radius:8px}
+/* Abschnittstitel wie in HomeHub: normale Schreibung, ohne Linie */
+.section-head h2{font-family:var(--display);font-size:15px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--text)}
+.section-head h2::after{display:none}
+h1{font-weight:600;letter-spacing:-.3px}
+/* Übrige Flächen auf das Graphit-Maß (Spielflächen und Controller-Tasten bleiben) */
+.sheet,.slot{border-radius:14px}
+.more-grid a,.person,.notif,.msg,.result-banner,.lobby,.champion,.week-cards>div,.upd-pending,.upd-steps,.slot-cart{border-radius:var(--radius)}
+.tv-card{border-radius:12px}
+/* Handy-Leiste: aktiver Punkt ohne Leuchten */
+@media (max-width:760px){
+  .bottomnav{background:color-mix(in srgb,var(--surface) 95%,transparent)}
+  .sheet{border-radius:14px 14px 0 0}
+  .bottomnav a[aria-current="page"] svg{background:rgba(var(--retro-rgb),.14);border-radius:10px;box-shadow:none}
+}

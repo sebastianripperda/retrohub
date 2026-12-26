@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 10.0.0 ist installiert.
+RetroHub 10.1.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/

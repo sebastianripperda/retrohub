@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# RetroHub 10.0.0 – Installer für Proxmox VE (unprivilegierter LXC: nginx, RetroHub-Server, Emulatoren)
+# RetroHub 10.1.0 – Installer für Proxmox VE (unprivilegierter LXC: nginx, RetroHub-Server, Emulatoren)
 #
 #   ./install.sh                 Neuinstallation (Werte per Umgebungsvariable)
 #   ./install.sh --dry-run       Nur prüfen und anzeigen, nichts verändern
@@ -13,7 +13,7 @@
 set -Eeuo pipefail
 umask 022
 
-readonly RH_VERSION="10.0.0"
+readonly RH_VERSION="10.1.0"
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 readonly DIR
 

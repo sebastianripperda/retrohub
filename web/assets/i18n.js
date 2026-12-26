@@ -1,11 +1,11 @@
-/* RetroHub 10.0.0 – Sprache der Oberfläche (10.0). Läuft vor app.js.
+/* RetroHub 10.1.0 – Sprache der Oberfläche (10.0). Läuft vor app.js.
    Die App schreibt deutsche Texte. Ist Englisch gewählt, übersetzt dieses Skript alles, was im Dokument erscheint
    (Textknoten und die Attribute aria-label, title, placeholder, alt, label), über i18n/en.json: deutscher Text → englischer.
    Schlüssel mit {0}, {1} … sind Muster für Texte mit Werten. Fehlt ein Eintrag, bleibt der deutsche Text stehen.
    Bereiche mit translate="no" (Spieltitel, Namen, Chat) werden nie angefasst. */
 (function () {
   'use strict';
-  var V = '10.0.0';
+  var V = '10.1.0';
   var ATTRS = ['aria-label', 'title', 'placeholder', 'alt', 'label'];
   var root = document.documentElement;
   function read(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }

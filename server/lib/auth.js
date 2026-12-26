@@ -38,13 +38,18 @@ function verifyPw(pw, stored) {
 }
 
 /* ---------- Sitzungen ---------- */
+const TV_IDLE = 4 * 3600e3;
 function parseCookies(h) { const o = {}; String(h || '').split(';').forEach((p) => { const i = p.indexOf('='); if (i > 0) o[p.slice(0, i).trim()] = decodeURIComponent(p.slice(i + 1).trim()); }); return o; }
 function sessionUser(req) {
   const tok = parseCookies(req.headers.cookie).rh_session; if (!tok) return null;
   const key = sha256(tok), s = D().sessions[key]; if (!s) return null;
   if (s.expiresAt < now()) { delete D().sessions[key]; store.save(); return null; }
   const u = D().users[s.userId]; if (!u || u.disabled) return null;
-  if (now() - (s.seenAt || 0) > 3600000) { s.seenAt = now(); s.expiresAt = now() + SESSION_DAYS * 864e5; store.save(); }
+  if (s.via === 'tv') {
+    // Fernseher (10.3): Sitzung endet nach 4 h ohne Nutzung oder wenn das Gerät entfernt wurde
+    if (now() - (s.seenAt || 0) > TV_IDLE || !(D().tvDevices || {})[s.tvDevice]) { delete D().sessions[key]; store.save(); return null; }
+    if (now() - (s.seenAt || 0) > 60000) { s.seenAt = now(); D().tvDevices[s.tvDevice].lastSeen = now(); store.save(); }
+  } else if (now() - (s.seenAt || 0) > 3600000) { s.seenAt = now(); s.expiresAt = now() + SESSION_DAYS * 864e5; store.save(); }
   req.sessionKey = key; return u;
 }
 function isHttps(req) { return req.headers['x-forwarded-proto'] === 'https'; }
@@ -78,13 +83,14 @@ function portalAccount(name, req) {
 function portalApiUser(req, pathname) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{16,200})$/.exec(String(req.headers.authorization || ''));
   if (!m || !PORTAL_KEY_HASH) return null;
-  if (req.method !== 'GET' || !(pathname === '/api/portal/summary' || /^\/api\/library\/\d+\/cover$/.test(pathname))) fail(403, 'Der Portal-Schlüssel gilt nur für die Übersicht');
+  if (req.method !== 'GET' || !(pathname === '/api/portal/summary' || pathname === '/api/portal/health' || /^\/api\/library\/\d+\/cover$/.test(pathname))) fail(403, 'Der Portal-Schlüssel gilt nur für die Übersicht');
   const ip = clientIp(req);
   if (hits('papi:' + ip) >= 10) fail(429, 'Zu viele Fehlversuche – bitte später erneut');
   const given = crypto.createHash('sha256').update(m[1]).digest();
   if ((PORTAL_API_FROM && ip !== PORTAL_API_FROM) || !crypto.timingSafeEqual(given, PORTAL_KEY_HASH)) {
     limited('papi:' + ip, Infinity, 600e3); log('Portal-Schlüssel abgelehnt von', ip); fail(401, 'Portal-Schlüssel ungültig');
   }
+  if (pathname === '/api/portal/health') { req.portalKey = true; return null; } // Zustand (10.3): ohne Benutzernamen
   const u = findByName(req.headers['x-portal-user']);
   if (!u || u.disabled) fail(404, 'Kein RetroHub-Konto für diesen Namen');
   return u;
@@ -108,7 +114,11 @@ function killSessions(uid) { for (const [k, s] of Object.entries(D().sessions)) 
 route('GET', '/api/health', { auth: false }, () => ({ ok: true, version: VERSION, uptime: Math.round(process.uptime()) }));
 route('GET', '/api/session', { auth: false }, (req, u) => {
   const name = remoteName(req), s = u && req.sessionKey ? D().sessions[req.sessionKey] : null;
+  // Als Fernseher eingerichtetes Gerät (10.3): Name für die Profilwahl
+  const tvTok = parseCookies(req.headers.cookie).rh_tv, tvHash = tvTok && tvTok.length <= 100 ? sha256(tvTok) : null;
+  const tvDev = tvHash ? Object.values(D().tvDevices || {}).find((d) => d.tokenHash === tvHash) : null;
   return {
+    tv: tvDev ? { id: tvDev.id, name: tvDev.name } : null, via: s ? s.via || 'password' : null,
     user: pub(u), version: VERSION, setupRequired: Object.keys(D().users).length === 0, registration: D().settings.registration,
     portal: name ? { name, label: PORTAL_NAME, url: PORTAL_URL, active: !!(s && s.via === 'portal') } : null, hasPassword: u ? !!u.pwHash : null
   };
@@ -161,6 +171,7 @@ route('POST', '/api/login/portal', { auth: false }, (req, u, b, res) => {
 /* Konto samt Kinderprofilen, Sitzungen und Spielständen entfernen */
 function deleteUser(t) {
   killSessions(t.id); leaveCouch(t.id);
+  for (const d of Object.values(D().tvDevices || {})) { d.profiles = (d.profiles || []).filter((id) => id !== t.id); d.pinFor = (d.pinFor || []).filter((id) => id !== t.id); }
   delete D().users[t.id]; delete D().favorites[t.id]; delete D().progress[t.id]; delete D().notifications[t.id]; delete D().stats[t.id]; if (D().playHistory) delete D().playHistory[t.id]; delete D().controls[t.id];
   D().friendships = D().friendships.filter((f) => f.a !== t.id && f.b !== t.id);
   fs.rmSync(path.join(SAVE_DIR, t.id), { recursive: true, force: true });
@@ -168,4 +179,4 @@ function deleteUser(t) {
   store.save();
 }
 
-module.exports = { ensureSetupCode, hashPw, verifyPw, sessionUser, portalApiUser, portalSession, killSessions, validName, validPw, deleteUser };
+module.exports = { ensureSetupCode, hashPw, verifyPw, sessionUser, portalApiUser, portalSession, killSessions, validName, validPw, deleteUser, parseCookies, isHttps, addCookie, setSession };

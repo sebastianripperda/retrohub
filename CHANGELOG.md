@@ -1,5 +1,17 @@
 # Änderungsprotokoll
 
+## 10.3.0
+
+### Neu
+- **Profilwahl am Fernseher:** Ein Elternteil richtet den Fernseher einmal unter *Einstellungen → Fernseher und Profilwahl* ein. Danach zeigt er ohne Anmeldung „Wer spielt?“ – ganz mit dem Gamepad bedienbar. Kinder starten mit einem Druck auf ihr Profil (auf Wunsch mit ihrer PIN), Erwachsene mit einer 4-stelligen Fernseher-PIN. Über den Fernseher gibt es keine Administration; eine Anmeldung dort endet nach 4 Stunden ohne Nutzung, und „Entfernen“ beendet sie sofort.
+- **Mehr Zeit erbitten:** Ist die Spielzeit um (oder außerhalb der erlaubten Uhrzeit), kann ein Kind um 15 oder 30 Minuten bitten. Eltern und Admins bekommen sofort eine Mitteilung mit „+15 / +30 / +60 Min.“ und „Ablehnen“, das Kind sieht die Antwort live. Neue Seite *Anfragen*; am Kind einstellbar: Anfragen pro Tag (Standard 2) und Ausnahmen bis 20, 21 (Standard) oder 22 Uhr.
+- **Spielstand-Verlauf:** Überschriebene und gelöschte Spielstände bleiben erhalten – bis zu 10 je Spiel, 30 Tage lang (vom Speicher im Spiel höchstens einer je halbe Stunde). Im Spieldetail unter *Spielstand-Verlauf* lässt sich jeder ältere Stand in einen beliebigen Platz zurückholen; der dort liegende Stand kommt dabei selbst in den Verlauf.
+- **Zustand:** *Administration → Zustand* zeigt, ob Datenplatte, tägliche Sicherung, Emulator-Dateien, Spielstände und das letzte Update in Ordnung sind; bei Hinweisen erscheint ein Punkt am Menü. Ein Heimnetz-Portal kann denselben Zustand samt offener Zeit-Anfragen mit dem Portal-Schlüssel über `GET /api/portal/health` abfragen – nur lesend.
+
+### Geändert
+- Ein Fehler bei der automatischen Sicherung (z. B. volle Platte) beendet den Server nicht mehr, sondern erscheint unter *Zustand*.
+- Die vollständige Sicherung (TAR) enthält auch den Spielstand-Verlauf; die tägliche Sicherung bleibt ohne Verlauf klein.
+
 ## 10.2.1
 
 ### Behoben

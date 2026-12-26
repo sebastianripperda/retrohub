@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# RetroHub 10.2.1 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
+# RetroHub 10.3.0 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
 # Aufruf: setup-in-ct.sh <staging-verzeichnis>
 # Umgebungsvariablen: RH_VERSION, RH_TLS (0|1), RH_HOSTNAME, RH_ADDR, RH_FORCE_APT (0|1), RH_UNATTENDED (0|1),
 #                     RH_APT_PROXY, RH_GAMES (0|1), RH_GAMES_MIRROR,

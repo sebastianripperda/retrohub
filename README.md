@@ -17,16 +17,16 @@
 | **Spiele hinzufügen** | Upload bis 2 GB, Download von einer URL oder Import aus einem NAS-Ordner; mehrere Dateien je Spiel (z. B. CUE + BIN) |
 | **Bibliothek** | Cover (auch direkt aus dem laufenden Spiel), Beschreibung, Jahr, Genre, Suche und Filter; mehrere Discs je Spiel mit Disc-Wechsel |
 | **Als App und schnell** | Auf Handy, Tablet und PC als App installierbar; zuletzt gespielte Spiele bleiben auf dem Gerät und starten beim nächsten Mal sofort |
-| **Fernseher-Modus** | Große Kacheln in Reihen (Weiterspielen, Favoriten, Sammlungen), komplett mit dem Gamepad bedienbar; startet auf Wunsch automatisch beim ersten Tastendruck |
-| **Spielstände** | Auf dem Server, drei Speicherplätze, automatisches Speichern beim Beenden, „Weiterspielen“ auf jedem Gerät; eigene Tastenbelegung pro Person und System |
-| **Kinderprofile** | Altersfreigabe je Spiel; Kinder sehen nur Freigegebenes. Eltern legen Spielzeit pro Tag und erlaubte Uhrzeiten fest – serverseitig durchgesetzt, Verlängern per Eltern-Passwort, Wochenbericht und Verlauf über 7 oder 30 Tage |
+| **Fernseher-Modus** | Große Kacheln in Reihen (Weiterspielen, Favoriten, Sammlungen), komplett mit dem Gamepad bedienbar; startet auf Wunsch automatisch beim ersten Tastendruck; Profilwahl „Wer spielt?“ ohne Anmeldung – Kinder mit einem Druck, Erwachsene mit PIN |
+| **Spielstände** | Auf dem Server, drei Speicherplätze, automatisches Speichern beim Beenden, „Weiterspielen“ auf jedem Gerät; Verlauf holt überschriebene Stände zurück (10 je Spiel, 30 Tage); eigene Tastenbelegung pro Person und System |
+| **Kinderprofile** | Altersfreigabe je Spiel; Kinder sehen nur Freigegebenes. Eltern legen Spielzeit pro Tag und erlaubte Uhrzeiten fest – serverseitig durchgesetzt; Kinder können um mehr Zeit bitten, Eltern entscheiden live per Mitteilung; Verlängern per Eltern-Passwort, Wochenbericht und Verlauf über 7 oder 30 Tage |
 | **Sammlungen und Filter** | Eigene Sammlungen (z. B. „Auf Deutsch“), automatisch „Für Kinder“, „Zu zweit“, je Genre, Favoriten, Zuletzt gespielt; Filter nach System, Genre, Freigabe, Spielern |
 | **Schwache Geräte** | Für Nintendo DS, Nintendo 64 und Sega-Systeme ein schnellerer Ersatz-Emulator, pro Gerät wählbar; RetroHub schlägt ihn vor, wenn ein Spiel ruckelt |
 | **Couch-Modus** | Ein Bildschirm zeigt das Spiel, bis zu vier Handys werden per QR-Code zu Controllern |
 | **Netplay** | Gemeinsam spielen, jede Person am eigenen Gerät – über einen eigenen Server im Heimnetz *(experimentell)* |
 | **Gemeinsam** | Konten, Freunde, Chat, Mitteilungen, Turniere |
 | **Single Sign-on** | Optional Anmeldung über einen vorgeschalteten Proxy (`Remote-User`), z. B. ein Heimnetz-Portal – nur von einer festgelegten Proxy-IP. Für eine Portal-Kachel liefert `/api/portal/summary` Status und zuletzt gespielte Spiele |
-| **Betrieb** | Installer mit Trockenlauf, Update ohne Datenverlust, Update aus der Oberfläche (signiert, mit automatischem Rückweg), Speicherplatz-Übersicht mit Aufräumen, tägliche Sicherung, vollständige Sicherung mit Spieldateien, Installation ohne Internet |
+| **Betrieb** | Installer mit Trockenlauf, Update ohne Datenverlust, Update aus der Oberfläche (signiert, mit automatischem Rückweg), Speicherplatz-Übersicht mit Aufräumen, Zustand mit Selbstprüfung (auch für ein Heimnetz-Portal abrufbar), tägliche Sicherung, vollständige Sicherung mit Spieldateien, Installation ohne Internet |
 
 <p align="center">
   <img src="docs/screenshots/bibliothek.png" alt="Spielebibliothek mit Cover und Systemkürzeln" width="62%">

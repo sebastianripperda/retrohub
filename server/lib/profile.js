@@ -5,7 +5,7 @@ const { store, D, now, newId, clean, RATINGS, COLORS, pub, audit } = require('./
 const { fail, route } = require('./http');
 const { hashPw, verifyPw, killSessions, validName, validPw, deleteUser } = require('./auth');
 const { sendTo } = require('./realtime');
-const { LIMITS, hm, playStatus, history, week, weekOffset, addBonus } = require('./playtime');
+const { LIMITS, REQ_PER_DAY, EXC_UNTIL, hm, playStatus, history, week, weekOffset, addBonus } = require('./playtime');
 
 route('PATCH', '/api/me', {}, async (req, u, b) => {
   if (b.display !== undefined) { const d = clean(b.display, 24); if (!d) fail(400, 'Anzeigename fehlt'); u.display = d; }
@@ -62,7 +62,10 @@ route('PATCH', '/api/children/:id', { role: 'adult' }, async (req, u, b, res, p)
     const f = b.windowFrom === undefined ? c.windowFrom : b.windowFrom, t = b.windowTo === undefined ? c.windowTo : b.windowTo;
     if (!f && !t) { c.windowFrom = null; c.windowTo = null; } else { if (hm(f) === null || hm(t) === null || hm(f) >= hm(t)) fail(400, 'Zeitfenster: Beginn und Ende als HH:MM, Beginn vor Ende'); c.windowFrom = f; c.windowTo = t; }
   }
-  if (b.limitMin !== undefined || b.weekendBonus !== undefined || b.windowFrom !== undefined || b.windowTo !== undefined) sendTo(c.id, { t: 'playtime' });
+  // Zeit-Anfragen (10.3)
+  if (b.requestsPerDay !== undefined) { const n = Number(b.requestsPerDay); if (!REQ_PER_DAY.includes(n)) fail(400, 'Anfragen pro Tag: 0, 1, 2, 3 oder 5'); c.requestsPerDay = n; }
+  if (b.exceptionUntil !== undefined) { if (b.exceptionUntil !== null && !EXC_UNTIL.includes(b.exceptionUntil)) fail(400, 'Ausnahmen bis 20:00, 21:00, 22:00 oder nie'); c.exceptionUntil = b.exceptionUntil; }
+  if (b.limitMin !== undefined || b.weekendBonus !== undefined || b.windowFrom !== undefined || b.windowTo !== undefined || b.requestsPerDay !== undefined || b.exceptionUntil !== undefined) sendTo(c.id, { t: 'playtime' });
   store.save(); audit(u, 'kinderprofil-geändert', c.name + (b.maxRating !== undefined ? ' (Freigabe bis ' + c.maxRating + ')' : '')); return { child: pub(c) };
 });
 // Verlängern: Eltern im eigenen Konto …

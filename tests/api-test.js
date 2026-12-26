@@ -149,6 +149,22 @@ async function portalTests() {
     r = await call('GET', '/api/library', null, null, PK('admin')); check('Portal-Schlüssel gilt nicht für andere Routen', r.status === 403);
     r = await call('GET', '/api/admin/users', null, null, PK('admin')); check('Portal-Schlüssel gibt keine Admin-Rechte', r.status === 403);
     r = await call('GET', '/api/library/1/cover', null, null, PK('anna')); check('Portal-Schlüssel: Cover-Route erreichbar (hier ohne Spiel 404)', r.status === 404);
+    // Zustand für das Portal (10.3): nur mit Schlüssel, ohne Benutzernamen, mit offenen Zeit-Anfragen
+    { const HK = (k) => ({ Authorization: 'Bearer ' + (k || PKEY) });
+      r = await call('GET', '/api/portal/health', null, null, HK()); const keys = (r.body && r.body.checks || []).map((c) => c.key);
+      check('Portal-Zustand mit Schlüssel', r.status === 200 && ['ok', 'warn', 'err'].includes(r.body.status) && ['server', 'disk', 'backup', 'emu', 'saves'].every((k) => keys.includes(k)) && Array.isArray(r.body.requests), JSON.stringify(r.body).slice(0, 300));
+      r = await call('GET', '/api/portal/health', null, null, HK('z'.repeat(43))); check('Portal-Zustand: falscher Schlüssel abgelehnt', r.status === 401);
+      r = await call('GET', '/api/portal/health', null, null, null); check('Portal-Zustand ohne Schlüssel abgelehnt', r.status === 401);
+      const nowMin = (() => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; }); return Number(o.hour) * 60 + Number(o.minute); })();
+      if (nowMin < 1300) {
+        const fmt = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+        r = await call('POST', '/api/children', { name: 'kai', password: '1234', display: 'Kai' }, [adminPw]); const kid = r.body.child;
+        await call('PATCH', '/api/children/' + kid.id, { windowFrom: fmt(nowMin + 60), windowTo: fmt(nowMin + 120) }, [adminPw]);
+        const kc = cookieOf(await call('POST', '/api/login', { name: 'kai', password: '1234' }), 'rh_session');
+        r = await call('POST', '/api/me/playtime/request', { minutes: 30 }, [kc]); check('Portal-Zustand: Kind stellt Anfrage', r.status === 200);
+        r = await call('GET', '/api/portal/health', null, null, HK()); const q = (r.body.requests || [])[0];
+        check('Portal-Zustand nennt offene Anfrage mit Elternteil', q && q.childDisplay === 'Kai' && q.minutes === 30 && q.parentName && q.play === '/#anfragen', JSON.stringify(q));
+      } }
     r = await call('GET', '/api/admin/audit', null, [adminPw]); check('Portal-Schlüssel steht nicht im Protokoll', !JSON.stringify(r.body).includes(PKEY) && !log2.includes(PKEY));
   } catch (e) { check('Portal: unerwarteter Fehler', false, e.stack); console.log(log2.slice(-2000)); }
   finally { try { srv2.kill('SIGTERM'); } catch (e) { /* schon beendet */ } }
@@ -313,6 +329,34 @@ function rhpkg(version, opt) {
     r = await raw('GET', '/api/saves/g' + gid + '/2/bin', null, A); check('Fremde Spielstände nicht lesbar', r.status === 404);
     r = await req('PUT', '/api/saves/g' + gid + '/2/thumb', { thumb: 'data:image/jpeg;base64,/9j/4AAQ' }, J); check('Vorschaubild zum binären Stand', r.status === 200);
     r = await req('PUT', '/api/saves/g' + gid + '/auto', { state: { x: 1 } }, M); check('Kinderprofil speichert Spielstand', r.status === 200);
+    // Spielstand-Verlauf (10.3): Überschreiben, Löschen und Wiederherstellen sind rückgängig machbar
+    { const G = '/api/saves/g' + gid, hist = async (c) => (await req('GET', G + '/history', null, c || J)).body;
+      r = await req('PUT', G + '/1', { state: { v: 2 }, label: 'Zwei' }, J);
+      let h = await hist(); check('Verlauf: überschriebener Stand landet im Verlauf', r.status === 200 && h.history.length === 1 && h.history[0].slot === '1' && h.history[0].label === 'Test' && h.max === 10 && h.days === 30, JSON.stringify(h).slice(0, 200));
+      const first = h.history[0].id;
+      r = await req('POST', G + '/history/' + first + '/restore', { slot: '3' }, J); const s3 = await req('GET', G + '/3', null, J);
+      check('Verlauf: in anderen Platz wiederherstellen', r.status === 200 && JSON.stringify(s3.body.state) === JSON.stringify(saveSt));
+      r = await req('POST', G + '/history/' + first + '/restore', { slot: '1' }, J); h = await hist(); const s1 = await req('GET', G + '/1', null, J);
+      check('Verlauf: Wiederherstellen legt den bisherigen Inhalt selbst in den Verlauf', r.status === 200 && JSON.stringify(s1.body.state) === JSON.stringify(saveSt) && h.history.some((x) => x.label === 'Zwei') && h.history.some((x) => x.id === first), h.history.length + ' Einträge');
+      r = await raw('PUT', G + '/2/bin?label=Neu', crypto.randomBytes(4096), J); h = await hist(); const bh = h.history.find((x) => x.kind === 'bin');
+      check('Verlauf: binärer Stand landet im Verlauf', r.status === 200 && bh && bh.slot === '2');
+      r = await req('POST', G + '/history/' + bh.id + '/restore', {}, J); const b2 = await raw('GET', G + '/2/bin', null, J);
+      check('Verlauf: binärer Stand bitgenau zurück', r.status === 200 && b2.buf.equals(stbin));
+      r = await req('DELETE', G + '/3', null, J); h = await hist(); check('Verlauf: gelöschter Stand landet im Verlauf', r.status === 200 && h.history[0].slot === '3' && (await req('GET', G + '/3', null, J)).status === 404);
+      for (let i = 0; i < 3; i++) await req('PUT', G + '/sram', { state: { sram: i } }, J);
+      h = await hist(); check('Verlauf: Spielspeicher höchstens eine Version je 30 Minuten', h.history.filter((x) => x.slot === 'sram').length === 1);
+      const sr = h.history.find((x) => x.slot === 'sram');
+      r = await req('POST', G + '/history/' + sr.id + '/restore', { slot: '1' }, J); check('Verlauf: Spielspeicher passt nicht in einen Platz', r.status === 400);
+      r = await req('POST', G + '/history/' + first + '/restore', { slot: 'sram' }, J); check('Verlauf: Platz passt nicht in den Spielspeicher', r.status === 400);
+      for (let i = 0; i < 12; i++) await req('PUT', G + '/auto', { state: { n: i } }, J);
+      h = await hist(); check('Verlauf: höchstens 10 Einträge je Spiel', h.history.length === 10, h.history.length);
+      check('Verlauf: neueste Einträge bleiben', h.history[0].slot === 'auto');
+      r = await req('GET', G + '/history', null, A); check('Verlauf: fremder Verlauf ist leer', r.status === 200 && r.body.history.length === 0);
+      r = await req('POST', G + '/history/' + h.history[0].id + '/restore', { slot: '1' }, A); check('Verlauf: fremden Eintrag nicht wiederherstellbar', r.status === 404);
+      r = await req('POST', G + '/history/..%2Fx/restore', { slot: '1' }, J); check('Verlauf: ungültige ID abgelehnt', r.status === 400 || r.status === 404);
+      r = await req('DELETE', G + '/history/' + h.history[0].id, null, J); check('Verlauf: Eintrag löschen', r.status === 200 && (await hist()).history.length === 9);
+      for (const sl of ['auto', 'sram']) await req('DELETE', G + '/' + sl, null, J);
+      const s1b = await req('GET', G + '/1', null, J); check('Verlauf: Platz 1 wieder im Ausgangszustand', JSON.stringify(s1b.body.state) === JSON.stringify(saveSt)); }
     const tv = await wsConnect(A); await tv.wait((m) => m.t === 'hello'); tv.send({ t: 'couch.create', gameId: gid });
     const cv = (await tv.wait((m) => m.t === 'couch' && m.couch)).couch; check('Couch-Session für ein Spiel', cv.gameId === gid && /^[A-Z2-9]{4}$/.test(cv.code), cv.code);
     const wm = await wsConnect(M); await wm.wait((m) => m.t === 'hello');
@@ -460,6 +504,81 @@ function rhpkg(version, opt) {
       check('Außerhalb des Zeitfensters keine Spieldaten für das Kind', r.status === 403 && /nur von/.test(er.error || ''), er.error);
       r = await raw('GET', '/api/library/' + gid + '/data', null, M, { 'If-None-Match': globalThis.rhEtag }); check('Gesperrt auch mit gespeichertem Spiel (kein 304)', r.status === 403);
       r = await req('GET', '/api/me/playtime', null, M); check('Status meldet Zeitfenster', r.body.playtime.allowed === false && r.body.playtime.reason === 'window');
+      // Mehr Zeit erbitten (10.3): Kind fragt, Elternteil/Admin entscheidet live
+      { const fmt = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'), early = nowMin < 1300;
+        // vor Beginn des Zeitfensters gibt es keine Obergrenze; spät abends greift „Ausnahmen bis“ (Standard 21:00)
+        r = await req('PATCH', '/api/children/' + kidRow.id, early ? { windowFrom: fmt(nowMin + 60), windowTo: fmt(nowMin + 120) } : { windowFrom: '00:00', windowTo: '01:00' }, A);
+        check('Anfragen: Standard 2 pro Tag, Ausnahmen bis 21:00', r.body.child.requestsPerDay === 2 && r.body.child.exceptionUntil === '21:00');
+        r = await req('PATCH', '/api/children/' + kidRow.id, { requestsPerDay: 4 }, A); check('Anfragen: ungültige Anzahl abgelehnt', r.status === 400);
+        r = await req('PATCH', '/api/children/' + kidRow.id, { exceptionUntil: '23:30' }, A); check('Anfragen: ungültige Uhrzeit abgelehnt', r.status === 400);
+        r = await req('POST', '/api/me/playtime/request', { minutes: 15 }, J); check('Anfragen nur für Kinderprofile', r.status === 400);
+        if (!early) {
+          r = await req('POST', '/api/me/playtime/request', { minutes: 15 }, M); check('Anfrage: nach „Ausnahmen bis“ keine Ausnahme mehr', r.status === 409);
+        } else {
+          await req('PATCH', '/api/children/' + kidRow.id, { requestsPerDay: 0 }, A);
+          r = await req('POST', '/api/me/playtime/request', { minutes: 15 }, M); check('Anfrage: ausgeschaltet (0 pro Tag)', r.status === 409);
+          await req('PATCH', '/api/children/' + kidRow.id, { requestsPerDay: 5 }, A);
+          r = await req('GET', '/api/me/playtime', null, M); check('Anfrage möglich, wenn gesperrt', r.body.playtime.canRequest === true && r.body.playtime.requestsLeft === 5);
+          r = await req('POST', '/api/me/playtime/request', { minutes: 20 }, M); check('Anfrage: nur 15 oder 30 Minuten', r.status === 400);
+          const wsA = await wsConnect(A); await wsA.wait((m) => m.t === 'hello'); const wsM = await wsConnect(M); await wsM.wait((m) => m.t === 'hello');
+          r = await req('POST', '/api/me/playtime/request', { minutes: 15 }, M); const rq1 = r.body.request;
+          check('Anfrage gestellt', r.status === 200 && rq1.status === 'open' && rq1.reason === 'window' && rq1.minutes === 15 && r.body.playtime.canRequest === false);
+          const nt = await wsA.wait((m) => m.t === 'notify' && m.n.type === 'timereq').catch(() => null); check('Eltern bekommen sofort eine Mitteilung', nt && nt.n.data.id === rq1.id && /Ausnahme/.test(nt.n.text), nt && nt.n.text);
+          r = await req('POST', '/api/me/playtime/request', { minutes: 30 }, M); check('Anfrage: nur eine offene', r.status === 409);
+          r = await req('GET', '/api/time-requests', null, J); check('Anfragen: Fremde sehen keine', r.status === 200 && r.body.requests.length === 0);
+          r = await req('POST', '/api/time-requests/' + rq1.id, { decision: 'approve', minutes: 30 }, J); check('Anfragen: Fremde können nicht entscheiden', r.status === 404);
+          r = await req('GET', '/api/time-requests', null, M); check('Anfragen-Liste nicht für Kinder', r.status === 403);
+          r = await req('GET', '/api/time-requests', null, A); check('Anfragen: Liste mit offener Anfrage oben', r.status === 200 && r.body.requests[0].id === rq1.id && r.body.requests[0].childDisplay === kidRow.display);
+          r = await req('POST', '/api/time-requests/' + rq1.id, { decision: 'deny' }, A); check('Anfrage ablehnen', r.status === 200 && r.body.request.status === 'denied' && r.body.request.by === 'Alex');
+          const ans = await wsM.wait((m) => m.t === 'timereq' && m.request.status === 'denied').catch(() => null); check('Kind erfährt die Antwort live', !!ans);
+          r = await req('POST', '/api/time-requests/' + rq1.id, { decision: 'approve', minutes: 30 }, A); check('Anfrage: schon erledigt', r.status === 409 && /Schon erledigt von Alex/.test(r.body.error));
+          r = await req('POST', '/api/me/playtime/request', { minutes: 30 }, M); const rq2 = r.body.request;
+          r = await req('DELETE', '/api/me/playtime/request', null, M); check('Anfrage zurückziehen', r.status === 200 && r.body.playtime.request.status === 'withdrawn' && r.body.playtime.requestsLeft === 4);
+          r = await req('POST', '/api/time-requests/' + rq2.id, { decision: 'approve', minutes: 30 }, A); check('Zurückgezogene Anfrage nicht mehr entscheidbar', r.status === 409);
+          r = await req('POST', '/api/me/playtime/request', { minutes: 30 }, M); const rq3 = r.body.request;
+          r = await req('POST', '/api/time-requests/' + rq3.id, { decision: 'approve', minutes: 45 }, A); check('Erlauben: nur 15, 30 oder 60 Minuten', r.status === 400);
+          r = await req('POST', '/api/time-requests/' + rq3.id, { decision: 'approve', minutes: 30 }, A); check('Anfrage erlauben', r.status === 200 && r.body.request.status === 'approved' && r.body.request.grantedMin === 30);
+          r = await req('GET', '/api/me/playtime', null, M); check('Nach dem Ja darf das Kind 30 Minuten außerhalb des Zeitfensters spielen', r.body.playtime.allowed === true && r.body.playtime.remainingMin >= 29 && r.body.playtime.remainingMin <= 30, JSON.stringify(r.body.playtime).slice(0, 200));
+          r = await raw('GET', '/api/library/' + gid + '/data', null, M); check('Nach dem Ja wieder Spieldaten', r.status === 200);
+          r = await req('POST', '/api/me/playtime/request', { minutes: 15 }, M); check('Anfrage nicht nötig, solange gespielt werden darf', r.status === 409);
+          r = await req('GET', '/api/notifications', null, M); check('Kind bekommt die Antwort als Mitteilung', r.body.notifications.some((n) => n.type === 'timereq-answer' && /ja gesagt: 30 Minuten/.test(n.text)));
+          r = await req('GET', '/api/admin/audit', null, A); check('Anfragen im Protokoll', r.body.audit.some((x) => x.action === 'spielzeit-anfrage-erlaubt') && r.body.audit.some((x) => x.action === 'spielzeit-anfrage-abgelehnt'));
+          wsA.close(); wsM.close();
+        } }
+      // Profilwahl am Fernseher (10.3)
+      { const aid = (await req('GET', '/api/session', null, A)).body.user.id, jid = (await req('GET', '/api/session', null, J)).body.user.id, both = (a, b) => a + '; ' + b;
+        r = await req('PUT', '/api/me/tv-pin', { pin: '12a4', currentPassword: 'sehrgeheim1' }, A); check('Fernseher-PIN: nur 4 Ziffern', r.status === 400);
+        r = await req('PUT', '/api/me/tv-pin', { pin: '4711', currentPassword: 'falsch' }, A); check('Fernseher-PIN: nur mit aktuellem Passwort', r.status === 403);
+        r = await req('PUT', '/api/me/tv-pin', { pin: '4711', currentPassword: 'sehrgeheim1' }, A); check('Fernseher-PIN setzen', r.status === 200 && r.body.hasTvPin === true);
+        r = await req('PUT', '/api/me/tv-pin', { pin: '1234' }, M); check('Fernseher-PIN nicht für Kinder', r.status === 403);
+        r = await req('GET', '/api/tv/candidates', null, J); check('Fernseher: Mitglied darf nur sich selbst wählen', r.body.candidates.length === 1 && r.body.candidates[0].self);
+        r = await req('POST', '/api/tv/devices', { name: 'X', profiles: [kidRow.id] }, J); check('Fernseher: fremdes Kind nicht wählbar', r.status === 400);
+        r = await req('POST', '/api/tv/devices', { name: 'Wohnzimmer', profiles: [kidRow.id, aid, jid] }, A); const TV = r.cookie;
+        check('Fernseher einrichten setzt Geräte-Cookie', r.status === 200 && /^rh_tv=[A-Za-z0-9_-]{40,}$/.test(TV || '') && r.body.device.current === true, TV);
+        r = await req('GET', '/api/tv/profiles', null, null); check('Profilwahl ohne Geräte-Cookie gesperrt', r.status === 404);
+        r = await req('GET', '/api/tv/profiles', null, TV); const pv = r.body.profiles || [];
+        check('Profilwahl: Kind ohne PIN, Erwachsene nur mit PIN', r.status === 200 && r.body.device.name === 'Wohnzimmer' && pv.length === 2 && pv.find((x) => x.id === kidRow.id).needsPin === false && pv.find((x) => x.id === aid).needsPin === true && !pv.some((x) => x.id === jid), JSON.stringify(pv.map((x) => x.display)));
+        r = await req('GET', '/api/session', null, TV); check('Sitzung nennt den Fernseher', r.body.user === null && r.body.tv && r.body.tv.name === 'Wohnzimmer');
+        r = await req('POST', '/api/tv/login', { user: kidRow.id }, TV); const TVM = both(TV, r.cookie);
+        check('Kind startet am Fernseher ohne Passwort', r.status === 200 && r.body.user.id === kidRow.id);
+        r = await req('GET', '/api/session', null, TVM); check('Sitzung vom Fernseher gekennzeichnet', r.body.user.id === kidRow.id && r.body.via === 'tv');
+        r = await req('POST', '/api/tv/login', { user: jid }, TV); check('Erwachsene ohne PIN nicht wählbar', r.status === 404);
+        r = await req('POST', '/api/tv/login', { user: aid, pin: '0000' }, TV); check('Falsche PIN abgelehnt', r.status === 403 && /noch 4 Versuche/.test(r.body.error), r.body.error);
+        r = await req('POST', '/api/tv/login', { user: aid, pin: '4711' }, TV); const TVA = both(TV, r.cookie); check('Erwachsene mit Fernseher-PIN', r.status === 200 && r.body.user.id === aid);
+        r = await req('GET', '/api/admin/users', null, TVA); check('Keine Administration über den Fernseher', r.status === 403 && /Fernseher/.test(r.body.error));
+        r = await req('POST', '/api/tv/devices', { name: 'Neu', profiles: [aid] }, TVA); check('Fernseher lassen sich nicht vom Fernseher aus ändern', r.status === 403);
+        r = await req('PUT', '/api/me/tv-pin', { pin: '1111', currentPassword: 'sehrgeheim1' }, TVA); check('PIN lässt sich nicht am Fernseher ändern', r.status === 403);
+        r = await req('GET', '/api/admin/users', null, A); check('Mit Passwort-Anmeldung bleibt die Administration', r.status === 200);
+        const dev = (await req('GET', '/api/tv/devices', null, A)).body.devices[0];
+        r = await req('PATCH', '/api/tv/devices/' + dev.id, { name: 'Fremd' }, J); check('Fremde können den Fernseher nicht ändern', r.status === 404);
+        r = await req('PATCH', '/api/tv/devices/' + dev.id, { profiles: [kidRow.id, aid], pinFor: [kidRow.id] }, A); check('PIN für Kind verlangen', r.status === 200 && r.body.device.pinFor[0] === kidRow.id);
+        r = await req('POST', '/api/tv/login', { user: kidRow.id }, TV); check('Kind mit verlangter PIN: ohne PIN abgelehnt', r.status === 403);
+        r = await req('POST', '/api/tv/login', { user: kidRow.id, pin: '1234' }, TV); check('Kind mit seiner PIN', r.status === 200);
+        let last; for (let i = 0; i < 5; i++) last = await req('POST', '/api/tv/login', { user: aid, pin: '999' + i }, TV);
+        r = await req('POST', '/api/tv/login', { user: aid, pin: '4711' }, TV); check('Nach 5 falschen PINs 10 Minuten gesperrt', r.status === 429, last.status + '/' + r.status);
+        r = await req('DELETE', '/api/tv/devices/' + dev.id, null, A); check('Fernseher entfernen', r.status === 200);
+        r = await req('GET', '/api/session', null, TVM); check('Entfernen beendet die Anmeldungen am Fernseher', r.body.user === null && r.body.tv === null);
+        r = await req('PUT', '/api/me/tv-pin', { pin: null, currentPassword: 'sehrgeheim1' }, A); check('Fernseher-PIN entfernen', r.status === 200 && r.body.hasTvPin === false); }
       r = await req('PATCH', '/api/children/' + kidRow.id, { windowFrom: '', windowTo: '', limitMin: 0 }, A); check('Grenzen wieder entfernen', r.status === 200 && r.body.child.windowFrom === null && r.body.child.limitMin === 0);
       r = await raw('GET', '/api/library/' + gid + '/data', null, M); check('Danach wieder Spieldaten', r.status === 200); }
     // Tastenbelegung pro Person
@@ -477,6 +596,11 @@ function rhpkg(version, opt) {
     // Speicherplatz und Aufräumen (9.7)
     { for (const sl of ['auto', '1', '2', '3']) { await req('PUT', '/api/saves/speichertest/' + sl, { state: 'x'.repeat(500) + sl }, A); await sleep(15); }
       r = await req('GET', '/api/admin/storage', null, J); check('Speicherplatz nur für Admins', r.status === 403);
+      r = await req('GET', '/api/admin/health', null, J); check('Zustand nur für Admins', r.status === 403);
+      r = await req('GET', '/api/admin/health', null, A); const hk = r.body.checks || [];
+      check('Zustand: Server, Platte, Sicherung, Emulator, Spielstände', r.status === 200 && r.body.version && ['server', 'disk', 'backup', 'emu', 'saves'].every((k) => hk.some((c) => c.key === k)), JSON.stringify(hk).slice(0, 300));
+      check('Zustand: fehlender Emulator ist ein Hinweis', hk.find((c) => c.key === 'emu').level === 'warn' && r.body.status !== 'ok');
+      r = await req('GET', '/api/portal/health', null, A); check('Portal-Zustand nicht mit Sitzung abrufbar', r.status === 401);
       r = await req('GET', '/api/admin/storage', null, A); const row = r.body.rows && r.body.rows.find((x) => x.game === 'speichertest');
       check('Speicherplatz: Summen und Zeile je Person und Spiel', r.status === 200 && r.body.totals.saves > 0 && typeof r.body.totals.library === 'number' && row && row.count === 4 && row.old === 2 && row.user === 'Alex', JSON.stringify(row));
       r = await req('POST', '/api/admin/storage/prune', { uid: row.uid, game: 'speichertest', dryRun: true }, A); check('Aufräumen: Trockenlauf zählt nur', r.status === 200 && r.body.count === 2 && r.body.dryRun === true && (await req('GET', '/api/saves/speichertest', null, A)).body.saves.length === 4);
@@ -485,6 +609,9 @@ function rhpkg(version, opt) {
       check('Gelöschte Spielstände liegen im Papierkorb', fs.existsSync(path.join(DATA, 'data', 'saves-papierkorb')) && fs.readdirSync(path.join(DATA, 'data', 'saves-papierkorb')).length === 1);
       r = await req('POST', '/api/admin/storage/prune', { olderThanDays: 365, dryRun: true }, A); check('Älter als 1 Jahr: nichts Frisches betroffen', r.status === 200 && r.body.count === 0);
       r = await req('POST', '/api/admin/storage/prune', { olderThanDays: 7 }, A); check('Ungültiger Zeitraum abgelehnt', r.status === 400);
+      r = await req('GET', '/api/admin/storage', null, A); check('Speicherplatz: Verlauf als eigene Summe', r.body.totals.history > 0);
+      r = await req('POST', '/api/admin/storage/prune', { historyOlderThanDays: 7, dryRun: true }, A); check('Verlauf älter als 7 Tage: nichts Frisches betroffen', r.status === 200 && r.body.count === 0);
+      r = await req('POST', '/api/admin/storage/prune', { historyOlderThanDays: 3 }, A); check('Verlauf: ungültiger Zeitraum abgelehnt', r.status === 400);
       r = await req('POST', '/api/admin/storage/prune', { uid: '../x', game: 'speichertest' }, A); check('Ungültiges Konto abgelehnt', r.status === 400);
       for (const sl of ['3', 'auto']) await req('DELETE', '/api/saves/speichertest/' + sl, null, A); }
     // Hinweis auf neue Versionen

@@ -1,6 +1,7 @@
 // RetroHub – Oberflächentest im echten Browser gegen einen frischen lokalen Server (ohne Emulatoren).
 // Drei Konten (Admin, Mitglied, Kind) in getrennten Browser-Kontexten: Einrichtung, Administration, Bibliothek,
-// Profil, Freunde, Chat, Turniere, Kinderprofil, Einstellungen, Sprache, Fernseher-Modus, Handy-Ansicht, Sicherung.
+// Profil, Freunde, Chat, Turniere, Kinderprofil, Zustand, Spielstand-Verlauf, Zeit-Anfragen, Profilwahl am Fernseher,
+// Einstellungen, Sprache, Fernseher-Modus, Handy-Ansicht, Sicherung.
 // Auf jeder Ansicht außerdem: eine h1, beschriftete Felder und Knöpfe, keine doppelten IDs, kein seitliches Scrollen, Konsole ohne Fehler.
 //
 //   npm run test:ui            (Chrome/Chromium nötig; anderer Pfad: CHROME=<pfad>)
@@ -319,6 +320,88 @@ await step('Kinderprofil', async () => {
   check('Eltern sehen Wochenbericht des Kindes', /Woche von Kim|Gespielt/.test(await A.text()), '');
   await A.click('[data-hist="' + kid.id + '"][data-hist-days="30"]'); await sleep(700);
   check('Eltern sehen 30-Tage-Verlauf', /Gesamt/.test(await A.text()));
+});
+
+/* ================= 5b. Neu in 10.3: Zustand, Spielstand-Verlauf, Mehr Zeit erbitten, Profilwahl am Fernseher ================= */
+await step('Zustand', async () => {
+  await A.hash('admin'); await A.waitFor('document.querySelectorAll("#ad-healthlist li").length >= 4', 6000);
+  const ht = (await A.text('#ad-healthlist')) || '';
+  check('Administration zeigt den Zustand', /Server läuft/.test(ht) && /Spielstände beschreibbar/.test(ht), ht.slice(0, 200));
+  check('Zustand: fehlender Emulator als Hinweis mit Knopf', /Emulator noch nicht installiert/.test(ht) && (await A.count('#ad-healthlist [data-action="goto-emu"]')) === 1);
+});
+await step('Spielstand-Verlauf', async () => {
+  const g = 'g' + (await api(M, 'GET', '/api/library')).body.games[0].id;
+  await api(M, 'PUT', '/api/saves/' + g + '/1', { state: 'ALT', label: 'Vor dem Boss' }); await api(M, 'PUT', '/api/saves/' + g + '/1', { state: 'NEU' });
+  await M.hash('spiele'); await M.click('[data-open="' + g + '"]'); await M.waitFor('document.querySelector("#detail").open');
+  check('Spieldetail hat Knopf „Spielstand-Verlauf“', await M.click('[data-save-hist="' + g + '"]'));
+  check('Verlauf öffnet mit dem überschriebenen Stand', await M.waitFor('document.querySelector("#savehist") && document.querySelector("#savehist").open && document.querySelectorAll("#savehist .hist-item").length >= 1', 4000), await M.text('#savehist'));
+  check('Verlauf zeigt Herkunft und Namen', /Platz 1/.test(await M.text('#savehist')) && /Vor dem Boss/.test(await M.text('#savehist')));
+  await viewCheck(M, 'spielstand-verlauf');
+  await M.click('[data-action="hist-restore"]');
+  check('Wiederherstellen meldet Erfolg', await M.waitFor('/Wiederhergestellt in Platz 1/.test(document.body.innerText)', 4000), await M.toast());
+  const st = await M.eval(`fetch('/api/saves/${g}/1').then(function(r){return r.json()}).then(function(j){return j.state})`);
+  check('Platz 1 hat wieder den alten Stand', st === 'ALT', st);
+  check('Der ersetzte Stand liegt jetzt im Verlauf', (await M.count('#savehist .hist-item')) >= 2);
+  await M.click('[data-action="savehist-close"]'); await M.key('Escape');
+  await api(M, 'DELETE', '/api/saves/' + g + '/1'); // spätere Prüfungen zählen die Spielstände
+});
+await step('Mehr Zeit erbitten', async () => {
+  const kid = (await api(A, 'GET', '/api/children')).body.children[0];
+  const nowMin = (() => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; }); return Number(o.hour) * 60 + Number(o.minute); })();
+  await A.hash('profil'); await A.waitFor('!!document.querySelector("[data-kid-req]")', 4000);
+  check('Eltern stellen Anfragen pro Tag und Ausnahmen ein', (await A.count('#kid-q-' + kid.id)) === 1 && (await A.count('#kid-x-' + kid.id)) === 1);
+  if (nowMin >= 1300) { check('Mehr Zeit erbitten (Oberfläche): nach 21:40 nicht prüfbar, API-Test deckt es ab', true); return; }
+  const fmt = (m) => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  await api(A, 'PATCH', '/api/children/' + kid.id, { windowFrom: fmt(nowMin + 60), windowTo: fmt(nowMin + 120) });
+  await K.hash('spiele'); await K.hash('home');
+  check('Startseite des Kindes bietet „Ausnahme erbitten“', await K.waitFor('!!document.querySelector("[data-action=\\"timeup-open\\"]")', 5000), (await K.text()).slice(0, 200));
+  await K.click('[data-action="timeup-open"]'); await K.waitFor('document.querySelector("#timeup") && document.querySelector("#timeup").open');
+  await viewCheck(K, 'zeit-vorbei');
+  await K.click('[data-action="timeup-ask"]'); check('Kind wählt 15 oder 30 Minuten', (await K.count('[data-timeup-ask]')) === 2);
+  await K.click('[data-timeup-ask="15"]');
+  check('Kind sieht „Gefragt bei deinen Eltern“', await K.waitFor('/Gefragt bei deinen Eltern/.test(document.querySelector("#timeup").innerText)', 4000), await K.text('#timeup'));
+  await A.hash('home');
+  check('Eltern bekommen die Anfrage sofort als Leiste', await A.waitFor('!!document.querySelector("#reqbar") && /Kim bittet um eine Ausnahme/.test(document.querySelector("#reqbar").innerText)', 5000), await A.text('#reqbar'));
+  await viewCheck(A, 'anfrage-leiste');
+  await A.click('#reqbar [data-req-min="30"]');
+  check('Kind sieht live „hat ja gesagt“', await K.waitFor('/hat ja gesagt/.test(document.querySelector("#timeup").innerText)', 5000), await K.text('#timeup'));
+  check('Leiste verschwindet nach der Entscheidung', await A.waitFor('!document.querySelector("#reqbar")', 4000));
+  await A.hash('anfragen'); await A.waitFor('/erlaubt von Anna/.test(document.querySelector("#req-list").innerText)', 4000);
+  check('Seite „Anfragen“ zeigt die Entscheidung', /\+30 Min\. erlaubt von Anna/.test(await A.text('#req-list')), await A.text('#req-list'));
+  await viewCheck(A, 'anfragen');
+  await K.click('[data-action="timeup-close"]');
+  await api(A, 'PATCH', '/api/children/' + kid.id, { windowFrom: '', windowTo: '' });
+});
+const T = await B.page('fernseher');
+await step('Profilwahl am Fernseher', async () => {
+  await A.hash('einstellungen'); await A.waitFor('!!document.querySelector("#tvpin-form")', 5000);
+  await A.fill('#tvpin-new', '2468'); await A.fill('#tvpin-pw', 'geheim123!'); await A.submit('#tvpin-form');
+  check('Fernseher-PIN gespeichert', await A.waitFor('/Fernseher-PIN gespeichert/.test(document.body.innerText)', 4000), await A.toast());
+  await T.goto(APP + '/'); await T.fill('#au-name', 'anna'); await T.fill('#au-pw', 'geheim123!'); await T.submit('#auth-form');
+  await T.waitFor('!!document.querySelector("#home-title")', 5000);
+  await T.hash('einstellungen'); await T.waitFor('!!document.querySelector("#tvdev-form")', 5000);
+  check('Einrichtung: Kind und eigenes Konto vorausgewählt', await T.eval('Array.from(document.querySelectorAll("[data-tvp]")).filter(function(c){return c.checked}).length === 2'));
+  await viewCheck(T, 'fernseher-einrichten');
+  await T.submit('#tvdev-form');
+  check('Gerät als Fernseher eingerichtet', await T.waitFor('/eingerichtet/.test(document.body.innerText) && /dieses Gerät/.test(document.querySelector("#st-tv-box").innerText)', 5000), await T.toast());
+  await T.click('[data-action="logout"]');
+  check('Ohne Anmeldung zeigt der Fernseher „Wer spielt?“', await T.waitFor('document.querySelectorAll(".tv-prof").length === 2 && /Wer spielt/.test(document.querySelector("#main").innerText)', 5000), (await T.text()).slice(0, 200));
+  await viewCheck(T, 'profilwahl');
+  await T.eval('document.querySelector(".tv-prof").focus()'); await T.key('ArrowRight');
+  check('Profilwahl: Pfeiltasten wechseln das Profil', await T.eval('document.activeElement === document.querySelectorAll(".tv-prof")[1]'));
+  await T.eval('Array.from(document.querySelectorAll(".tv-prof")).find(function(b){return /Kim/.test(b.innerText)}).click()');
+  check('Kind startet ohne Passwort im Fernseher-Modus', await T.waitFor('location.hash === "#tv" && document.body.classList.contains("tv") && /Kim/.test(document.querySelector(".tv-user").innerText)', 5000), await T.eval('location.hash'));
+  check('Fernseher-Leiste hat „Profil wechseln“', (await T.count('[data-action="tv-switch"]')) === 1);
+  await T.click('[data-action="tv-switch"]'); await T.waitFor('document.querySelectorAll(".tv-prof").length === 2', 5000);
+  await T.eval('Array.from(document.querySelectorAll(".tv-prof")).find(function(b){return /Anna/.test(b.innerText)}).click()');
+  check('Erwachsene: PIN-Feld erscheint', await T.waitFor('document.querySelectorAll("[data-pin-key]").length === 12', 3000));
+  await viewCheck(T, 'profilwahl-pin');
+  for (const k of ['1', '1', '1', '1']) await T.key(k);
+  check('Falsche PIN wird gemeldet', await T.waitFor('/PIN stimmt nicht/.test(document.querySelector("#tv-pin-msg").innerText)', 4000), await T.text('#tv-pin-msg'));
+  for (const k of ['2', '4', '6', '8']) await T.key(k);
+  check('Mit richtiger PIN angemeldet', await T.waitFor('location.hash === "#tv" && /Anna/.test(document.querySelector(".tv-user").innerText)', 5000), await T.eval('location.hash'));
+  check('Über den Fernseher keine Administration im Menü', await T.eval('document.querySelector("a[href=\\"#admin\\"]").hidden'));
+  const adm = await api(T, 'GET', '/api/admin/users'); check('Über den Fernseher keine Administration (Server)', adm.status === 403, adm.status);
 });
 
 /* ================= 6. Einstellungen, Sprache, Design, Fernseher, Handy ================= */

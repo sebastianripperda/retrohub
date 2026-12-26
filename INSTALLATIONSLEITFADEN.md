@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 10.2.1 ist installiert.
+RetroHub 10.3.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
@@ -155,6 +155,7 @@ Wichtig dabei:
 ## 7. Konten und Kinderprofile
 
 - **Weitere Erwachsene:** Unter **Administration → Konten** anlegen oder unter **Registrierung** die Selbstanmeldung öffnen.
+- **Fernseher mit Profilwahl (ab 10.3):** Am Fernseher als Elternteil anmelden, unter **Einstellungen → Fernseher und Profilwahl** die Profile wählen und **Dieses Gerät einrichten**. Erwachsene legen dort vorher ihre 4-stellige **Fernseher-PIN** fest. Danach zeigt das Gerät ohne Anmeldung „Wer spielt?“; über **Profil wechseln** geht es zurück. Am Fernseher gibt es keine Administration, und **Entfernen** in derselben Liste meldet das Gerät sofort ab.
 - **Kinderprofile** legen Erwachsene unter **Profil → Kinderprofile** an (mit kurzer PIN). Dort stellst du auch die **Freigabegrenze** ein: Spiele ab 0, 6, 12 oder 16 (Standard: ab 6). Kinder sehen und starten nur Spiele bis zu dieser Grenze – auch im Couch-Modus und beim Netplay.
 - **Passwort vergessen:** Ein Admin setzt es unter **Administration → Konten** zurück. Für das Admin-Konto selbst auf dem Proxmox-Host:
   ```bash
@@ -165,7 +166,7 @@ Wichtig dabei:
 
 ## 8. Spielen, Couch-Modus und Netplay
 
-**Spielzeit für Kinder:** Unter *Profil → Kinderprofile* legst du je Kind die Spielzeit pro Tag, die erlaubten Uhrzeiten und einen Zuschlag am Wochenende fest. Gezählt wird nur, während ein Spiel läuft; fünf und eine Minute vor dem Ende erscheint ein Hinweis, danach wird automatisch gespeichert. Verlängern geht im Eltern-Konto („Heute +15 Min.“) oder am Gerät des Kindes mit dem Passwort eines Elternteils. Der Tag beginnt um Mitternacht (Zeitzone `RETROHUB_TZ`, Standard `Europe/Berlin`).
+**Spielzeit für Kinder:** Unter *Profil → Kinderprofile* legst du je Kind die Spielzeit pro Tag, die erlaubten Uhrzeiten und einen Zuschlag am Wochenende fest. Gezählt wird nur, während ein Spiel läuft; fünf und eine Minute vor dem Ende erscheint ein Hinweis, danach wird automatisch gespeichert. Verlängern geht im Eltern-Konto („Heute +15 Min.“) oder am Gerät des Kindes mit dem Passwort eines Elternteils. Ab 10.3 kann das Kind außerdem **Mehr Zeit erbitten** (15 oder 30 Minuten); Eltern und Admins entscheiden in der Mitteilung oder unter **Anfragen**, das Kind sieht die Antwort sofort. Wie oft gefragt werden darf (Standard 2 × am Tag) und bis wann Ausnahmen außerhalb der erlaubten Uhrzeit gelten (Standard 21 Uhr), stellst du beim Kind ein. Der Tag beginnt um Mitternacht (Zeitzone `RETROHUB_TZ`, Standard `Europe/Berlin`).
 
 **Als App und schneller Spielstart (ab 9.7):** RetroHub lässt sich unter *Einstellungen → Darstellung* als App installieren, und zuletzt gespielte Spiele bleiben auf dem Gerät (*Einstellungen → Auf diesem Gerät*). Beides verlangt der Browser nur über HTTPS mit einem Zertifikat, dem das Gerät vertraut – also über einen Reverse-Proxy mit gültigem Zertifikat oder nach Installation der RetroHub-CA auf dem Gerät. Über reines HTTP funktioniert RetroHub wie bisher, lädt Spiele aber bei jedem Start neu.
 
@@ -175,7 +176,7 @@ Wichtig dabei:
 
 
 - **Steuerung:** Tastatur, Gamepad (per USB oder Bluetooth am jeweiligen Gerät) oder Touch-Steuerung auf dem Handy. Die Tastenbelegung lässt sich im Emulator-Menü (Zahnrad) anpassen.
-- **Spielstände:** Im Spiel unten auf **Spielstände** – drei Speicherplätze. Beim Schließen speichert RetroHub automatisch; beim nächsten Start erscheint **Weiterspielen**, auch auf einem anderen Gerät.
+- **Spielstände:** Im Spiel unten auf **Spielstände** – drei Speicherplätze. Beim Schließen speichert RetroHub automatisch; beim nächsten Start erscheint **Weiterspielen**, auch auf einem anderen Gerät. Überschriebene oder gelöschte Stände holst du im Spieldetail unter **Spielstand-Verlauf** zurück (bis zu 10 je Spiel, 30 Tage).
 - **Couch-Modus:** Am Fernseher oder Laptop **Couch-Modus** öffnen, Spiel wählen, **Session starten**. Bis zu vier Handys scannen den QR-Code (oder geben den Code unter **Controller** ein) und werden zu Controllern. Dann **Spiel auf diesem Bildschirm starten**.
 - **Netplay (experimentell):** Jede Person spielt am eigenen Gerät. Spiel öffnen → in der Emulator-Leiste das Globus-Symbol → **Raum erstellen**. Andere sehen den Raum unter **Netplay** und treten bei. Braucht ein stabiles Netz und auf allen Geräten genug Leistung; für das Spielen an einem Bildschirm ist der Couch-Modus die robustere Wahl.
 
@@ -246,8 +247,10 @@ Konten, Spiele, Cover, BIOS, Spielstände und Einstellungen bleiben erhalten. Fe
 |---|---|---|
 | **Automatisch** | Konten, Einstellungen, Spieldaten und Spielstände – täglich und vor jeder Wiederherstellung (die letzten 14 bleiben; ab 32 MB Spielständen nur Konten und Einstellungen) | im Container unter `/var/lib/retrohub/data/backups` |
 | **Sicherung** | wie oben, **immer mit allen Spielständen**, als Datei | Administration → **Sicherung herunterladen** |
-| **Vollständige Sicherung** | zusätzlich hochgeladene Spieldateien, Cover und BIOS (TAR, kann mehrere GB groß sein) | Administration → **Vollständige Sicherung herunterladen** |
+| **Vollständige Sicherung** | zusätzlich hochgeladene Spieldateien, Cover, BIOS und der Spielstand-Verlauf (TAR, kann mehrere GB groß sein) | Administration → **Vollständige Sicherung herunterladen** |
 | **Proxmox-Backup** | der ganze Container | Proxmox → Container → Backup (vzdump) |
+
+Ob die tägliche Sicherung läuft, zeigt **Administration → Zustand** (ab 10.3); dort steht auch, wenn die Platte voll wird oder ein Update fehlgeschlagen ist.
 
 Wiederherstellen: **Administration → Wiederherstellen …** (normale Sicherung) bzw. **Vollständig wiederherstellen …** (TAR). Vor jeder Wiederherstellung legt RetroHub automatisch eine Sicherung des aktuellen Stands an. Spiele aus dem Import-Ordner sind nicht enthalten – sie liegen ja auf der NAS.
 
@@ -332,6 +335,7 @@ pct exec 120 -- cat /etc/retrohub/portal-api.key   # Schlüssel einmal ablesen u
 - Der Portal-Server fragt mit `Authorization: Bearer <Schlüssel>` und `X-Portal-User: <Benutzername>` an; RetroHub antwortet mit den Daten dieses Kontos (unbekannter Name: 404).
 - `PORTAL_API_FROM` lässt den Schlüssel nur von dieser IP gelten (empfohlen). Der Schlüssel liegt nur in `/etc/retrohub/portal-api.key` (0640), nie im Protokoll.
 - Neuer Schlüssel: `PORTAL_API_KEY=new`, entfernen: `PORTAL_API_KEY=off`. Ohne Schlüssel läuft RetroHub wie bisher – ein Portal ist nicht nötig.
+- **Zustand für das Portal (ab 10.3):** Mit demselben Schlüssel liefert `GET /api/portal/health` (ohne `X-Portal-User`) den Zustand wie unter *Administration → Zustand* (`status`: `ok`, `warn` oder `err`, dazu die einzelnen Prüfungen) und die offenen Zeit-Anfragen der Kinder (`requests`, mit Benutzername des Elternteils). So kann das Portal Störungen melden – auch wenn nur der RetroHub-Server ausgefallen ist und nginx die Startseite weiter ausliefert – und das richtige Elternteil benachrichtigen. Entschieden wird in RetroHub selbst.
 
 ---
 

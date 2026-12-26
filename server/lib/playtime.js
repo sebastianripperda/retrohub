@@ -1,10 +1,10 @@
 'use strict';
 // Spielzeit-Grenze für Kinderprofile (9.5) und Übersicht für eine Portal-Kachel
 const { VERSION } = require('./config');
-const { store, D, now, clean, limited, audit } = require('./core');
+const { store, D, now, newId, clean, limited, audit, pub, displayOf } = require('./core');
 const { fail, route } = require('./http');
 const { verifyPw } = require('./auth');
-const { couches, netRooms } = require('./realtime');
+const { couches, netRooms, sendTo, notify } = require('./realtime');
 const { SYS, lib, canSee } = require('./games');
 
 /* Spielzeit-Grenze (9.5): Tageskonto in Ortszeit (RETROHUB_TZ, Standard Europe/Berlin), Takt jede Minute aus der App */
@@ -75,12 +75,59 @@ function playStatus(u) {
   const r = ptRec(u.id), t = localNow(), used = Math.floor(r.sec / 60), child = u.role === 'child';
   const limit = child && u.limitMin ? u.limitMin + (t.weekend ? (u.weekendBonus || 0) : 0) + (r.bonus || 0) : null;
   const from = child ? hm(u.windowFrom) : null, to = child ? hm(u.windowTo) : null;
+  const outside = from !== null && to !== null && (t.min < from || t.min >= to), exc = outside && r.windowUntil > t.min; // erlaubte Ausnahme (10.3)
   let allowed = true, reason = null;
-  if (from !== null && to !== null && (t.min < from || t.min >= to)) { allowed = false; reason = 'window'; }
+  if (outside && !exc) { allowed = false; reason = 'window'; }
   if (limit !== null && used >= limit) { allowed = false; reason = reason || 'limit'; }
   let remaining = limit === null ? null : Math.max(0, limit - used);
-  if (to !== null && allowed) remaining = remaining === null ? to - t.min : Math.min(remaining, to - t.min);
-  return { usedMin: used, limitMin: limit, remainingMin: remaining, windowFrom: child ? u.windowFrom || null : null, windowTo: child ? u.windowTo || null : null, bonusMin: r.bonus || 0, allowed, reason };
+  if (to !== null && allowed) { const end = exc ? r.windowUntil : to; remaining = remaining === null ? end - t.min : Math.min(remaining, end - t.min); }
+  const st = { usedMin: used, limitMin: limit, remainingMin: remaining, windowFrom: child ? u.windowFrom || null : null, windowTo: child ? u.windowTo || null : null, bonusMin: r.bonus || 0, allowed, reason };
+  if (child) Object.assign(st, requestState(u, st, t));
+  return st;
+}
+
+/* ---------- Zeit-Anfragen (10.3): Das Kind bittet um 15 oder 30 Minuten, ein Elternteil oder Admin entscheidet ----------
+   D().timeRequests[id] = { id, child, day, minutes, reason: limit|window, game, at, status: open|approved|denied|expired|withdrawn, by, grantedMin, decidedAt }.
+   Pro Kind höchstens eine offene Anfrage; sie verfällt nach 30 Minuten oder am Tagesende. Einträge bleiben 7 Tage (Liste „Anfragen“). */
+const REQ_ASK = [15, 30], REQ_GRANT = [15, 30, 60], REQ_TTL = 30 * 60000, REQ_KEEP = 7 * 864e5;
+const REQ_PER_DAY = [0, 1, 2, 3, 5], EXC_UNTIL = ['20:00', '21:00', '22:00'];
+function timeReqs() { return D().timeRequests || (D().timeRequests = {}); }
+function deciders(c) { return Object.values(D().users).filter((x) => !x.disabled && (x.id === c.parentId || x.role === 'admin')); }
+function mayDecide(u, c) { return !!c && c.role === 'child' && u.role !== 'child' && (c.parentId === u.id || u.role === 'admin'); }
+function reqView(r) {
+  const c = D().users[r.child] || {}, by = r.by ? D().users[r.by] : null;
+  return { id: r.id, child: r.child, childDisplay: c.display || 'Gelöschtes Konto', childName: c.name || '', parentName: (D().users[c.parentId] || {}).name || null, color: c.color || null,
+    minutes: r.minutes, reason: r.reason, game: r.game || null, at: r.at, status: r.status, by: by ? by.display : null, grantedMin: r.grantedMin || null, decidedAt: r.decidedAt || null };
+}
+function todaysReqs(uid) { const day = localNow().day; return Object.values(timeReqs()).filter((r) => r.child === uid && r.day === day).sort((a, b) => b.at - a.at); }
+function requestState(u, st, t) {
+  const list = todaysReqs(u.id), perDay = pub(u).requestsPerDay, excU = pub(u).exceptionUntil, last = list[0] || null;
+  const left = Math.max(0, perDay - list.filter((r) => r.status !== 'withdrawn').length), open = list.some((r) => r.status === 'open');
+  const can = !st.allowed && left > 0 && !open && (st.reason === 'limit' || (st.reason === 'window' && excU !== null && hm(excU) !== null && t.min < hm(excU)));
+  return { requestsLeft: left, canRequest: can, request: last ? reqView(last) : null };
+}
+function pushReq(r) {
+  const c = D().users[r.child]; const msg = { t: 'timereq', request: reqView(r) };
+  if (c) { sendTo(c.id, msg); sendTo(c.id, { t: 'playtime' }); for (const d of deciders(c)) sendTo(d.id, msg); }
+}
+function sweepReqs() {
+  const t = now(), day = localNow().day; let changed = false;
+  for (const [id, r] of Object.entries(timeReqs())) {
+    if (!D().users[r.child] || t - r.at > REQ_KEEP) { delete timeReqs()[id]; changed = true; continue; }
+    if (r.status === 'open' && (t - r.at > REQ_TTL || r.day !== day)) { r.status = 'expired'; r.decidedAt = t; changed = true; pushReq(r); }
+  }
+  if (changed) store.save();
+}
+setInterval(sweepReqs, 60000).unref();
+// Gewährte Minuten: ab jetzt genau so viele Minuten mehr; außerhalb des Zeitfensters zusätzlich eine Ausnahme bis höchstens exceptionUntil
+function grant(c, m) {
+  const st = playStatus(c), t = localNow(), r = ptRec(c.id);
+  if (st.limitMin !== null) { const need = Math.max(0, st.usedMin + m - st.limitMin); if (need) addBonus(c.id, need); }
+  const from = hm(c.windowFrom), to = hm(c.windowTo);
+  if (from !== null && to !== null && (t.min < from || t.min >= to)) {
+    const cap = hm(pub(c).exceptionUntil); let until = t.min + m; if (cap !== null && t.min >= to) until = Math.min(until, cap);
+    r.windowUntil = Math.max(r.windowUntil || 0, until);
+  }
 }
 function playBlockedText(st) { return st.reason === 'window' ? 'Spielen ist nur von ' + st.windowFrom + ' bis ' + st.windowTo + ' Uhr erlaubt' : 'Für heute ist die Spielzeit vorbei'; }
 route('GET', '/api/me/playtime', {}, (req, u) => ({ playtime: playStatus(u) }));
@@ -113,6 +160,47 @@ route('POST', '/api/me/playtime/extend', {}, async (req, u, b) => {
   addBonus(u.id, 15); store.save(); audit(ok, 'spielzeit-verlängert', u.name + ' +15 Min. (am Gerät)'); return { playtime: playStatus(u) };
 });
 
+route('POST', '/api/me/playtime/request', {}, (req, u, b) => {
+  if (u.role !== 'child') fail(400, 'Nur für Kinderprofile');
+  sweepReqs(); const m = Number(b.minutes); if (!REQ_ASK.includes(m)) fail(400, 'Bitte 15 oder 30 Minuten wählen');
+  if (limited('treq:' + u.id, 10, 3600e3)) fail(429, 'Zu viele Anfragen – bitte später erneut');
+  const st = playStatus(u);
+  if (st.allowed) fail(409, 'Du darfst gerade spielen');
+  if (st.request && st.request.status === 'open') fail(409, 'Es gibt schon eine offene Anfrage');
+  if (!st.canRequest) fail(409, st.requestsLeft ? 'Heute ist keine Ausnahme mehr möglich' : 'Heute keine Anfragen mehr möglich');
+  const pl = playing.get(u.id), g = pl && /^g(\d+)/.exec(pl.game), game = g && lib()[g[1]] ? lib()[g[1]].title : null;
+  const r = { id: newId('r'), child: u.id, day: localNow().day, minutes: m, reason: st.reason, game, at: now(), status: 'open', by: null };
+  timeReqs()[r.id] = r; store.save();
+  const text = st.reason === 'window' ? u.display + ' bittet um eine Ausnahme: ' + m + ' Minuten spielen' : u.display + ' möchte ' + m + ' Minuten länger spielen';
+  for (const d of deciders(u)) notify(d.id, 'timereq', text, { id: r.id, child: u.id });
+  audit(u, 'spielzeit-anfrage', m + ' Min. (' + (st.reason === 'window' ? 'Ausnahme' : 'Grenze') + ')'); pushReq(r);
+  return { request: reqView(r), playtime: playStatus(u) };
+});
+route('DELETE', '/api/me/playtime/request', {}, (req, u) => {
+  const r = todaysReqs(u.id).find((x) => x.status === 'open'); if (!r) fail(404, 'Keine offene Anfrage');
+  r.status = 'withdrawn'; r.decidedAt = now(); store.save(); pushReq(r); return { playtime: playStatus(u) };
+});
+// Eltern und Admins: offene und die Anfragen der letzten 7 Tage
+route('GET', '/api/time-requests', { role: 'adult' }, (req, u) => {
+  sweepReqs();
+  const list = Object.values(timeReqs()).filter((r) => mayDecide(u, D().users[r.child])).sort((a, b) => (a.status === 'open') === (b.status === 'open') ? b.at - a.at : a.status === 'open' ? -1 : 1);
+  return { requests: list.slice(0, 100).map(reqView) };
+});
+route('POST', '/api/time-requests/:id', { role: 'adult' }, (req, u, b, res, p) => {
+  sweepReqs(); const r = timeReqs()[p.id], c = r && D().users[r.child];
+  if (!r || !mayDecide(u, c)) fail(404, 'Anfrage nicht gefunden');
+  if (r.status !== 'open') fail(409, r.status === 'expired' ? 'Die Anfrage ist abgelaufen' : r.status === 'withdrawn' ? 'Die Anfrage wurde zurückgezogen' : 'Schon erledigt von ' + displayOf(r.by));
+  if (b.decision === 'approve') {
+    const m = Number(b.minutes); if (!REQ_GRANT.includes(m)) fail(400, 'Bitte 15, 30 oder 60 Minuten wählen');
+    grant(c, m); Object.assign(r, { status: 'approved', by: u.id, grantedMin: m, decidedAt: now() });
+    notify(c.id, 'timereq-answer', u.display + ' hat ja gesagt: ' + m + ' Minuten mehr'); audit(u, 'spielzeit-anfrage-erlaubt', c.name + ' +' + m + ' Min.');
+  } else if (b.decision === 'deny') {
+    Object.assign(r, { status: 'denied', by: u.id, decidedAt: now() });
+    notify(c.id, 'timereq-answer', u.display + ' hat nein gesagt'); audit(u, 'spielzeit-anfrage-abgelehnt', c.name);
+  } else fail(400, 'Entscheidung fehlt (approve oder deny)');
+  store.save(); pushReq(r); return { request: reqView(r) };
+});
+
 /* Übersicht für eine Kachel im Heimnetz-Portal (9.5): nur angemeldet, keine Spieldateien, keine fremden Kontodaten */
 route('GET', '/api/portal/summary', {}, (req, u) => {
   const at = (D().progress[u.id] || {}).at || {};
@@ -127,4 +215,4 @@ route('GET', '/api/portal/summary', {}, (req, u) => {
     week: (() => { const w = week(u, 0); return { from: w.from, to: w.to, totalMin: w.totalMin, top: w.top.filter((x) => canSee(u, lib()[String(x.gid)])).map((x) => ({ id: x.gid, title: x.title, min: x.min, cover: x.cover, play: '/#play/' + x.gid })) }; })() };
 });
 
-module.exports = { LIMITS, hm, ptRec, playStatus, playBlockedText, history, week, weekOffset, addBonus };
+module.exports = { LIMITS, REQ_PER_DAY, EXC_UNTIL, hm, ptRec, playStatus, playBlockedText, history, week, weekOffset, addBonus, timeReqs, reqView, sweepReqs };

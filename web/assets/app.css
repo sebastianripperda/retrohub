@@ -1,4 +1,4 @@
-/* RetroHub 10.2.1 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
+/* RetroHub 10.3.0 – Stylesheet. Keine externen Ressourcen. Aufbau in Schichten: spätere Abschnitte ergänzen frühere;
    maßgeblich für das Aussehen sind die Schichten „Statuslicht“ (9.3.0) und „Graphit“ (10.1, wie HomeHub 2.12). Überschriebene Angaben wurden in 9.4.0 entfernt. */
 
 :root{
@@ -751,3 +751,48 @@ h1{font-weight:600;letter-spacing:-.3px}
   .sheet{border-radius:14px 14px 0 0}
   .bottomnav a[aria-current="page"] svg{background:rgba(var(--retro-rgb),.14);border-radius:10px;box-shadow:none}
 }
+
+/* ===================== 10.3: Spielstand-Verlauf, Zeit-Anfragen, Profilwahl, Zustand ===================== */
+.hist-list{border:1px solid var(--line);border-radius:var(--radius);padding:0;margin:0;overflow:hidden}
+.hist-item{display:flex;gap:12px;align-items:center;padding:9px 12px;border-top:1px solid var(--line);cursor:pointer}
+.hist-item:first-of-type{border-top:0}
+.hist-item:has(input:checked){background:var(--surface-3)}
+.hist-item input{flex:none;width:18px;height:18px}
+.btn.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}
+.reqbar{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:250;width:min(460px,calc(100vw - 32px));background:var(--surface);border:1px solid var(--line-2);border-radius:var(--radius);box-shadow:0 18px 40px -18px rgba(0,0,0,.55);padding:14px 16px;display:grid;gap:10px}
+.reqbar .row{flex-wrap:nowrap;align-items:flex-start}
+.req-actions{flex-wrap:wrap}
+@media (max-width:760px){.reqbar{right:16px;bottom:calc(76px + env(safe-area-inset-bottom,0px))}}
+.spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--line-2);border-top-color:var(--text);display:inline-block;animation:rh-spin 1s linear infinite;vertical-align:-2px;margin-right:10px}
+@keyframes rh-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.spin{animation-duration:3s}}
+.timeup-answer{font-weight:600}
+.timeup-pw summary{cursor:pointer;color:var(--muted);font-size:14px}
+.timeup-pw form{margin-top:10px}
+.req-open{background:var(--surface-3)}
+/* Profilwahl am Fernseher */
+body.tv-picking .topbar{display:none}
+.tv-pick{min-height:calc(100dvh - 80px);display:grid;place-content:center;justify-items:center;gap:18px;text-align:center}
+.tv-pick h1{font-size:2.2rem;margin:0}
+.tv-profiles{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-wrap:wrap;justify-content:center;gap:28px}
+.tv-prof{display:grid;justify-items:center;gap:8px;background:none;border:0;color:inherit;font:inherit;cursor:pointer;padding:8px;border-radius:18px}
+.tv-av{width:112px;height:112px;border-radius:24px;display:grid;place-items:center;background:var(--c);color:#fff;font:700 46px/1 var(--display,inherit);transition:transform .12s,box-shadow .12s}
+.tv-prof:focus-visible{outline:none}
+.tv-prof:focus-visible .tv-av,.tv-prof:hover .tv-av{transform:scale(1.07);box-shadow:0 0 0 4px var(--bg),0 0 0 8px var(--focus)}
+.tv-prof b{font-size:1.15rem;font-weight:600}
+.tv-prof small{display:flex;gap:8px;color:var(--text-3);font-size:13px;min-height:18px}
+.tv-pick-foot{display:flex;gap:14px;align-items:center;margin-top:24px}
+.pins{display:flex;gap:12px}
+.pins span{width:50px;height:60px;border-radius:var(--radius);border:1px solid var(--line-2);background:var(--surface);display:grid;place-items:center;font-size:28px}
+.pins span.f{border-color:var(--text)}
+.pinpad{display:grid;grid-template-columns:repeat(3,64px);gap:10px}
+.pinpad .btn{height:52px;font-size:1.2rem;padding:0}
+@media (prefers-reduced-motion:reduce){.tv-av{transition:none}}
+/* Zustand */
+.health-list{list-style:none;margin:0;padding:0}
+.health-list li{display:flex;gap:12px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}
+.health-list li:first-child{border-top:0}
+.hdot{width:10px;height:10px;border-radius:50%;flex:none;background:rgb(var(--ok-rgb,59,227,143))}
+.hdot.warn{background:rgb(var(--warn-rgb,255,178,62))}
+.hdot.err{background:rgb(var(--err-rgb,255,107,94))}
+.tag.err{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 45%,transparent)}

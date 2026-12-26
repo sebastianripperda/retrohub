@@ -12,14 +12,16 @@
 
 - **Emulators for 35 systems** via EmulatorJS 4.2.3 (NES, SNES, N64, Game Boy/Color/Advance, DS, Virtual Boy, PlayStation, PSP, Master System, Mega Drive, Game Gear, Mega-CD, 32X, Saturn, Atari 2600/5200/7800/Lynx/Jaguar, PC Engine, PC-FX, Neo Geo Pocket, WonderSwan, ColecoVision, 3DO, arcade (FBNeo, MAME 2003+), Amiga, C64/C128/PET/Plus4/VIC-20, MS-DOS). Not possible in the browser: GameCube, Wii, PS2.
 - **Game library:** upload (up to 2 GB, multiple files per game), download from a URL, or import from a read-only NAS folder; cover art, description, year, genre; multi-disc games with automatic `.m3u`; BIOS management per system.
-- **Save states on the server:** three slots plus autosave on exit, in-game save memory.
-- **Daily play time for kids:** parents set minutes per day and allowed hours; enforced by the server, extendable with a parent password.
+- **Save states on the server:** three slots plus autosave on exit, in-game save memory; a history restores overwritten or deleted saves (10 per game, 30 days).
+- **Daily play time for kids:** parents set minutes per day and allowed hours; enforced by the server; children can ask for more time and parents decide live from a notification, or extend with a parent password.
 - **Collections and filters:** own collections (e.g. “German”), automatic ones (for kids, two players, per genre, favourites, recently played), filters by system, genre, rating and players.
 - **Weak devices:** a faster alternative emulator for Nintendo DS, Nintendo 64 and Sega systems, selectable per device.
 - **Kids' profiles with age ratings:** children only see and start games up to their limit; unrated games stay hidden.
+- **TV mode with profile selection:** a set-up TV shows “Who's playing?” without signing in – children start with one press, adults with a 4-digit PIN; fully usable with a gamepad, no administration on the TV.
 - **Couch mode:** one screen runs the game, up to four phones act as controllers (QR code).
 - **Netplay** on the local network (experimental) with a built-in server compatible with EmulatorJS.
 - **Single sign-on (optional):** accept the login of an upstream reverse proxy (`Remote-User` header, e.g. Caddy `forward_auth`, Authelia, Authentik or a home-network portal) – only from one configured proxy IP (`TRUSTED_PROXY`). Unknown users get a regular account automatically; `PORTAL_NAME` sets how the portal is called in the UI, `PORTAL_SKIP_USERS` lists technical portal accounts that are never signed in, `PORTAL_URL` adds a “sign out at the portal” link.
+- **Status self-check:** disk space, daily backup, emulator files, save states and the last update at a glance; a home-network portal can read it with the portal key (`GET /api/portal/health`).
 - Friends, chat, tournaments, full backup including game files, offline installation.
 
 <p align="center">

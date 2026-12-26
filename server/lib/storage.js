@@ -8,6 +8,7 @@ const { DATA, DB_DIR, SAVE_DIR } = require('./config');
 const { store, D, now, log, audit } = require('./core');
 const { fail, route } = require('./http');
 const { lib, BIOS_DIR, COVER_DIR } = require('./games');
+const { listHistory, removeHist } = require('./saves');
 
 const TRASH = path.join(DB_DIR, 'saves-papierkorb');
 const TRASH_DAYS = 14, AGES = [180, 365, 730], MANUAL = ['1', '2', '3'];
@@ -36,6 +37,17 @@ function allSaves() {
         const st = fs.statSync(main); out.push({ uid, game, slot: m[1], files: [main].concat(fs.existsSync(meta) ? [meta] : []), size: st.size, at: at || st.mtimeMs });
       }
     }
+  }
+  return out;
+}
+// Verlauf aller Konten (10.3): [{ uid, game, h }]
+function allHistory() {
+  const out = []; let users = [];
+  try { users = fs.readdirSync(SAVE_DIR); } catch (e) { return out; }
+  for (const uid of users) {
+    if (!UID.test(uid)) continue; let games = [];
+    try { games = fs.readdirSync(path.join(SAVE_DIR, uid)); } catch (e) { continue; }
+    for (const game of games) if (KEY.test(game)) for (const h of listHistory(uid, game)) out.push({ uid, game, h });
   }
   return out;
 }
@@ -73,15 +85,26 @@ route('GET', '/api/admin/storage', { role: 'admin' }, () => {
   let disk = null; try { if (fs.statfsSync) { const st = fs.statfsSync(DATA); disk = { total: st.blocks * st.bsize, free: st.bavail * st.bsize }; } } catch (e) { /* nicht unterstützt */ }
   const users = D().users;
   return {
-    totals: { library: uploaded, importFolder: folder, saves: saves.reduce((a, s) => a + s.size, 0), covers: dirSize(COVER_DIR()), bios: dirSize(BIOS_DIR), backups: dirSize(store.backupDir), trash: dirSize(TRASH) },
+    totals: { library: uploaded, importFolder: folder, saves: saves.reduce((a, s) => a + s.size, 0), history: allHistory().reduce((a, x) => a + x.h.size, 0), covers: dirSize(COVER_DIR()), bios: dirSize(BIOS_DIR), backups: dirSize(store.backupDir), trash: dirSize(TRASH) },
     disk, trashDays: TRASH_DAYS, ages: AGES,
     rows: [...rows.values()].map((r) => { const old = oldManual(r.list); return { uid: r.uid, user: users[r.uid] ? users[r.uid].display : '(gelöschtes Konto)', game: r.game, title: gameTitle(r.game), count: r.count, size: r.size, at: new Date(r.at).toISOString(), old: old.length, oldBytes: old.reduce((a, s) => a + s.size, 0) }; })
       .sort((a, b) => b.size - a.size)
   };
 });
-// Aufräumen: { uid, game } = alte manuelle Plätze eines Spiels; { olderThanDays } = alle Spielstände, die älter sind. dryRun nur zählen.
+// Aufräumen: { uid, game } = alte manuelle Plätze eines Spiels; { olderThanDays } = alle Spielstände, die älter sind;
+// { historyOlderThanDays } = Verlauf (10.3), wird direkt gelöscht (er ist selbst schon die Rückfallebene). dryRun nur zählen.
 route('POST', '/api/admin/storage/prune', { role: 'admin' }, (req, u, b) => {
   let pick;
+  if (b.historyOlderThanDays !== undefined) {
+    if (![0, 7].includes(b.historyOlderThanDays)) fail(400, 'Zeitraum ungültig (0 oder 7 Tage)');
+    const cut = now() - b.historyOlderThanDays * 864e5, hp = allHistory().filter((x) => x.h.kept <= cut);
+    const sum = { count: hp.length, bytes: hp.reduce((a, x) => a + x.h.size, 0) };
+    if (b.dryRun || !hp.length) return Object.assign(sum, { dryRun: !!b.dryRun });
+    hp.forEach((x) => removeHist(x.h));
+    for (const x of hp) { try { const d = path.dirname(x.h.file); if (!fs.readdirSync(d).length) fs.rmdirSync(d); } catch (e) { /* nicht leer */ } }
+    audit(u, 'spielstand-verlauf-geleert', sum.count + ' Einträge, ' + Math.round(sum.bytes / 1048576) + ' MB' + (b.historyOlderThanDays ? ' (älter als ' + b.historyOlderThanDays + ' Tage)' : ''));
+    return Object.assign(sum, { dryRun: false });
+  }
   if (b.olderThanDays !== undefined) {
     if (!AGES.includes(b.olderThanDays)) fail(400, 'Zeitraum ungültig (180, 365 oder 730 Tage)');
     const cut = now() - b.olderThanDays * 864e5; pick = allSaves().filter((s) => s.at < cut);

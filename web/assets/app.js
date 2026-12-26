@@ -1,4 +1,4 @@
-/* RetroHub 10.2.1 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 10.3.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -162,9 +162,9 @@
   /* ---------- Router ---------- */
   var VIEWS = {
     anmelden: 'Anmelden', home: 'Start', spiele: 'Spiele', favoriten: 'Favoriten', gemeinsam: 'Netplay', couch: 'Couch-Modus', controller: 'Controller',
-    turniere: 'Turniere', freunde: 'Freunde', chat: 'Chat', mitteilungen: 'Mitteilungen', profil: 'Profil', einstellungen: 'Einstellungen', admin: 'Administration', mehr: 'Mehr', tv: 'Fernseher'
+    turniere: 'Turniere', freunde: 'Freunde', chat: 'Chat', mitteilungen: 'Mitteilungen', profil: 'Profil', einstellungen: 'Einstellungen', admin: 'Administration', mehr: 'Mehr', tv: 'Fernseher', anfragen: 'Anfragen'
   };
-  var ADULT_ONLY = { freunde: 1, chat: 1 };
+  var ADULT_ONLY = { freunde: 1, chat: 1, anfragen: 1 };
   var currentView = null;
   function route(fromUser) {
     var v = (location.hash || '#home').slice(1), jm = /^join-([A-Za-z2-9]{4})$/.exec(v), pm = /^play\/(\d{1,9})$/.exec(v);
@@ -174,20 +174,22 @@
     if (!state.me) v = 'anmelden';
     else if (v === 'anmelden') v = 'home';
     if (state.me && ADULT_ONLY[v] && state.me.role === 'child') v = 'home';
-    if (state.me && v === 'admin' && state.me.role !== 'admin') v = 'home';
+    if (state.me && v === 'admin' && (state.me.role !== 'admin' || state.via === 'tv')) v = 'home';
     if (state.me && v === 'home' && state.tvMode === 'always' && !state.tvExit) v = 'tv';
     if (v === 'tv') { state.tvActive = true; state.tvExit = false; }
     currentView = v;
     document.body.classList.toggle('auth', v === 'anmelden');
-    document.body.classList.toggle('tv', v === 'tv');
+    document.body.classList.toggle('tv', v === 'tv' || (v === 'anmelden' && tvPickerOn()));
+    document.body.classList.toggle('tv-picking', v === 'anmelden' && tvPickerOn());
     document.title = VIEWS[v] + ' – RetroHub';
     $$('.nav-link, .bottomnav a').forEach(function (a) {
       var target = a.getAttribute('href').slice(1);
       var active = target === v || (v === 'controller' && target === 'couch') ||
-        (a.closest('.bottomnav') && target === 'mehr' && ['couch', 'controller', 'turniere', 'chat', 'profil', 'einstellungen', 'admin', 'mitteilungen', 'favoriten'].indexOf(v) !== -1);
+        (a.closest('.bottomnav') && target === 'mehr' && ['couch', 'controller', 'turniere', 'chat', 'profil', 'einstellungen', 'admin', 'mitteilungen', 'favoriten', 'anfragen'].indexOf(v) !== -1);
       if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     RENDER[v]();
+    renderReqBar();
     if (state.pendingPlay && state.me && GAME[state.pendingPlay]) { var pp2 = state.pendingPlay; state.pendingPlay = null; openDetail(pp2); }
     if (fromUser) { var main = $('#main'); main.focus({ preventScroll: true }); window.scrollTo(0, 0); }
     if (v === 'tv' && !$('#detail').open) { var first = $('#main .tv-card'); if (first) first.focus({ preventScroll: true }); }
@@ -199,6 +201,7 @@
   /* ---------- Anmeldung & Ersteinrichtung ---------- */
   var authMode = 'login';
   RENDER.anmelden = function () {
+    if (tvPickerOn()) { renderTvPicker(); return; }
     var setup = state.setupRequired, reg = authMode === 'register' && state.registration === 'open';
     var title = setup ? 'RetroHub einrichten' : reg ? 'Konto erstellen' : 'Anmelden';
     $('#main').innerHTML = '<div class="auth-box panel stack"><h1>' + title + '</h1>' +
@@ -213,9 +216,59 @@
       '<p class="status-line" id="auth-msg" role="alert"></p>' +
       '<button class="btn" type="submit">' + (setup ? 'Einrichten und anmelden' : reg ? 'Konto erstellen' : 'Anmelden') + '</button></form>' +
       (!setup ? (state.registration === 'open' ? '<p class="auth-switch"><button class="btn secondary small" type="button" data-action="auth-switch">' + (reg ? 'Ich habe schon ein Konto' : 'Neues Konto erstellen') + '</button></p>' : '<p class="muted auth-switch">Noch kein Konto? Ein Admin kann eines für dich anlegen.</p>') : '') +
+      (state.tv && !setup ? '<p class="auth-switch"><button class="btn secondary small" type="button" data-action="tv-pick-show">Zur Profilwahl</button></p>' : '') +
       '</div>';
     var first = $('#au-code') || $('[data-action="portal-login"]') || $('#au-name'); if (first) first.focus();
   };
+  /* ---------- Profilwahl am Fernseher (10.3) ---------- */
+  var tvPick = { list: null, name: '', pin: null, entered: '', msg: '' };
+  function tvPickerOn() { return !state.me && !!state.tv && !state.setupRequired && !state.tvLoginForm; }
+  function renderTvPicker() {
+    var m = $('#main');
+    if (!tvPick.list) {
+      m.innerHTML = '<div class="tv-pick"><p class="muted">Lade …</p></div>';
+      api('GET', '/api/tv/profiles').then(function (r) { tvPick.list = r.profiles; tvPick.name = r.device.name; if (currentView === 'anmelden' && tvPickerOn()) renderTvPicker(); },
+        function () { state.tv = null; route(false); });
+      return;
+    }
+    var x = tvPick.pin ? tvPick.list.filter(function (y) { return y.id === tvPick.pin; })[0] : null;
+    if (x) {
+      m.innerHTML = '<div class="tv-pick"><span class="tv-av" style="--c:' + esc(x.color || '#888') + '" aria-hidden="true">' + esc(x.display.charAt(0).toUpperCase()) + '</span><h1>' + esc(x.display) + '</h1>' +
+        '<p class="muted">' + (x.role === 'child' ? 'PIN eingeben' : 'Fernseher-PIN eingeben') + '</p>' +
+        '<div class="pins" role="img" aria-label="' + tvPick.entered.length + ' von 4 Ziffern eingegeben">' + [0, 1, 2, 3].map(function (i) { return '<span class="' + (i < tvPick.entered.length ? 'f' : '') + '">' + (i < tvPick.entered.length ? '•' : '') + '</span>'; }).join('') + '</div>' +
+        '<p class="status-line" id="tv-pin-msg" role="alert">' + esc(tvPick.msg) + '</p>' +
+        '<div class="pinpad" role="group" aria-label="Ziffern">' + ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(function (k) {
+          return '<button type="button" class="btn secondary" data-pin-key="' + k + '"' + (k === 'del' ? ' aria-label="Letzte Ziffer löschen">←' : k === 'ok' ? ' aria-label="Bestätigen">OK' : '>' + k) + '</button>';
+        }).join('') + '</div>' +
+        '<button class="btn secondary small" type="button" data-action="tv-pick-back">Zurück zur Auswahl</button></div>';
+      var f = m.querySelector('[data-pin-key="' + (tvPick.entered.length >= 4 ? 'ok' : '5') + '"]'); if (f) f.focus();
+      return;
+    }
+    tvPick.pin = null;
+    m.innerHTML = '<div class="tv-pick"><h1>Wer spielt?</h1>' + (tvPick.list.length ? '<ul class="tv-profiles">' + tvPick.list.map(function (y) {
+      var sub = y.role === 'child' ? (!y.allowed ? 'heute vorbei' : y.remainingMin !== null ? 'noch ' + y.remainingMin + ' Min.' : '') : '';
+      return '<li><button type="button" class="tv-prof" data-tv-pick="' + esc(y.id) + '"><span class="tv-av" style="--c:' + esc(y.color || '#888') + '" aria-hidden="true">' + esc(y.display.charAt(0).toUpperCase()) + '</span><b>' + esc(y.display) + '</b><small>' + (y.needsPin ? '<span>PIN</span>' : '') + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</small></button></li>';
+    }).join('') + '</ul>' : '<p class="muted">Auf diesem Gerät ist noch kein Profil freigegeben.</p>') +
+      '<p class="tv-pick-foot"><span class="muted">' + esc(tvPick.name) + '</span><button class="btn secondary small" type="button" data-action="tv-pw-login">Anderes Konto mit Passwort</button></p></div>';
+    var first = m.querySelector('.tv-prof') || m.querySelector('[data-action="tv-pw-login"]'); if (first) first.focus();
+  }
+  function tvPickLogin(uid, pin) {
+    api('POST', '/api/tv/login', { user: uid, pin: pin }).then(function (r) {
+      tvPick.pin = null; tvPick.entered = ''; tvPick.msg = ''; tvPick.list = null; state.via = 'tv'; state.tvActive = true;
+      history.replaceState(null, '', '#tv'); loggedIn(r.user);
+    }, function (e) { tvPick.entered = ''; tvPick.msg = e.message; if (tvPick.pin) renderTvPicker(); else toast(e.message); });
+  }
+  function tvPinKey(k) {
+    if (k === 'del') tvPick.entered = tvPick.entered.slice(0, -1);
+    else if (k === 'ok') { if (tvPick.entered.length === 4) { tvPickLogin(tvPick.pin, tvPick.entered); return; } }
+    else if (/^\d$/.test(k) && tvPick.entered.length < 4) tvPick.entered += k;
+    tvPick.msg = ''; renderTvPicker();
+    if (tvPick.entered.length === 4) tvPickLogin(tvPick.pin, tvPick.entered);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!tvPick.pin || currentView !== 'anmelden' || !tvPickerOn()) return;
+    if (/^\d$/.test(e.key)) { e.preventDefault(); tvPinKey(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); tvPinKey('del'); } else if (e.key === 'Escape') { e.preventDefault(); tvPick.pin = null; tvPick.entered = ''; renderTvPicker(); }
+  });
   function submitAuth() {
     var setup = state.setupRequired, reg = authMode === 'register';
     var body = { name: $('#au-name').value.trim(), password: $('#au-pw').value };
@@ -227,10 +280,10 @@
   }
   function loadUserData() {
     return Promise.all([api('GET', '/api/me/data'), refreshCatalog(), api('GET', '/api/notifications').catch(function () { return { notifications: [] }; })]).then(function (r) {
-      state.data = r[0]; state.notifications = r[2].notifications; updateBadge(); loadPlaytime();
+      state.data = r[0]; state.notifications = r[2].notifications; updateBadge(); loadPlaytime(); loadRequests();
     });
   }
-  function applySession(s) { state.setupRequired = s.setupRequired; state.registration = s.registration; state.portal = s.portal || null; state.hasPassword = s.hasPassword; }
+  function applySession(s) { state.setupRequired = s.setupRequired; state.registration = s.registration; state.portal = s.portal || null; state.hasPassword = s.hasPassword; state.tv = s.tv || null; state.via = s.via || null; }
   function loggedIn(user) {
     // Sprache aus dem Konto übernehmen; zeigt dieses Gerät eine andere, einmal neu laden
     if (user && user.lang && user.lang !== I18N.choice && I18N.set(user.lang)) { location.reload(); return; }
@@ -240,7 +293,7 @@
     loadUserData().then(function () { RT.connect(); if (location.hash === '#anmelden' || !location.hash) go('home'); else route(true); }, errToast);
   }
   function loggedOut(msg) {
-    RT.close(); state.me = null; state.couch = null; state.couchId = null; state.myCouch = null; state.friends = null; state.chat = {}; state.tournaments = null;
+    RT.close(); state.requests = null; renderReqBar(); state.me = null; state.couch = null; state.couchId = null; state.myCouch = null; state.friends = null; state.chat = {}; state.tournaments = null;
     applyProfile(); closeDialogs(); if (msg) toast(msg);
     api('GET', '/api/session').then(function (s) { applySession(s); route(false); }, function () { route(false); });
   }
@@ -284,7 +337,7 @@
     var rest = collectionDefs().filter(function (c) { return c.id !== 'alle' && c.id !== 'fav' && c.id !== 'zuletzt'; });
     var time = child && pt && pt.remainingMin !== null ? ' · noch ' + pt.remainingMin + ' Min.' : '';
     var html = '<h1 class="sr-only">Fernseher-Modus</h1><div class="tv-top"><span class="tv-user">' + avatar(state.me, true) + esc(state.me.display) + '<span class="muted">' + esc(new Date().toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })) + esc(time) + '</span></span>' +
-      '<span class="row"><a class="btn secondary small" href="#einstellungen">Einstellungen</a><button class="btn secondary small" type="button" data-action="tv-exit">Fernseher-Modus beenden</button></span></div>';
+      '<span class="row">' + (state.tv ? '<button class="btn secondary small" type="button" data-action="tv-switch">Profil wechseln</button>' : '') + '<a class="btn secondary small" href="#einstellungen">Einstellungen</a><button class="btn secondary small" type="button" data-action="tv-exit">Fernseher-Modus beenden</button></span></div>';
     if (!GAMES.length) html += '<section class="section">' + emptyLibraryHTML() + '</section>';
     html += tvRow('resume', 'Weiterspielen', recent, true) + tvRow('fav', 'Favoriten', favs, false);
     rest.forEach(function (c) { html += tvRow(c.id.replace(/[^a-z0-9]/gi, '-'), c.name, GAMES.filter(c.test), false); });
@@ -295,7 +348,7 @@
   function tvExit() { state.tvActive = false; state.tvAuto = false; state.tvExit = true; go('home'); }
   function tvHooks() {
     return {
-      isOn: function () { return state.tvActive && !!state.me; },
+      isOn: function () { return (state.tvActive && !!state.me) || (currentView === 'anmelden' && tvPickerOn()); },
       playerOpen: function () { return $('#player').open; },
       closePlayer: function () { requestClose(); },
       reduceMotion: function () { return !!state.reduceMotion; },
@@ -305,8 +358,10 @@
       },
       pointer: function () { if (state.tvAuto && state.tvActive && !document.querySelector('dialog[open]')) { state.tvAuto = false; state.tvActive = false; if (currentView === 'tv') go('home'); } },
       back: function () {
+        if (currentView === 'anmelden' && tvPick.pin) { tvPick.pin = null; tvPick.entered = ''; renderTvPicker(); return; }
         var tu = document.getElementById('timeup');
         if (tu && tu.open) { tu.close(); return; }
+        var shd = document.getElementById('savehist'); if (shd && shd.open) { shd.close(); return; }
         if ($('#detail').open) { closeDetail(); return; }
         if (currentView !== 'tv') go('tv');
       },
@@ -323,7 +378,8 @@
     var pct = p.limitMin ? Math.min(100, Math.round(p.usedMin * 100 / p.limitMin)) : 0;
     return '<section class="section panel playtime" aria-labelledby="pt-title"><div class="section-head"><h2 id="pt-title">' + head + '</h2><span class="tag ' + (p.allowed ? 'ok' : 'warn') + '">Spielzeit</span></div>' +
       (p.limitMin ? '<div class="timebar" role="progressbar" aria-valuemin="0" aria-valuemax="' + p.limitMin + '" aria-valuenow="' + Math.min(p.usedMin, p.limitMin) + '" aria-label="' + p.usedMin + ' von ' + p.limitMin + ' Minuten gespielt"><span style="width:' + pct + '%"></span></div>' : '') +
-      '<p class="muted">' + (p.windowFrom ? 'Erlaubt von ' + esc(p.windowFrom) + ' bis ' + esc(p.windowTo) + ' Uhr. ' : '') + 'Die Zeit zählt nur, während ein Spiel läuft.</p></section>';
+      '<p class="muted">' + (p.windowFrom ? 'Erlaubt von ' + esc(p.windowFrom) + ' bis ' + esc(p.windowTo) + ' Uhr. ' : '') + 'Die Zeit zählt nur, während ein Spiel läuft.</p>' +
+      (!p.allowed && (p.canRequest || (p.request && p.request.status === 'open')) ? '<div class="row"><button class="btn" type="button" data-action="timeup-open">' + (p.request && p.request.status === 'open' ? 'Anfrage ansehen' : p.reason === 'window' ? 'Ausnahme erbitten' : 'Mehr Zeit erbitten') + '</button></div>' : '') + '</section>';
   }
   function playTick() {
     var s = session; if (!s || !s.game || !s.game.started || s.timeUp) return;
@@ -333,16 +389,73 @@
       if (p.remainingMin !== null && (p.remainingMin === 5 || p.remainingMin === 1) && !s['warned' + p.remainingMin]) { s['warned' + p.remainingMin] = true; toast('Noch ' + p.remainingMin + (p.remainingMin === 1 ? ' Minute' : ' Minuten') + ' – denk ans Speichern'); }
     }, function () { return null; });
   }
+  /* Sperr-Hinweis (9.5) mit „Mehr Zeit erbitten“ (10.3): wählen → wartet → ja/nein, live über die Echtzeit-Verbindung */
+  var timeupPick = false;
   function showTimeUp() {
     var dlg = document.getElementById('timeup');
     if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'timeup'; dlg.setAttribute('aria-labelledby', 'timeup-title'); document.body.appendChild(dlg); }
-    var p = state.playtime || {};
-    dlg.innerHTML = '<div class="sheet"><div class="sheet-body stack"><h2 id="timeup-title">' + (p.reason === 'window' ? 'Jetzt ist keine Spielzeit' : 'Für heute ist Schluss') + '</h2>' +
-      '<p>' + (p.reason === 'window' ? 'Spielen ist von ' + esc(p.windowFrom || '') + ' bis ' + esc(p.windowTo || '') + ' Uhr erlaubt.' : 'Dein Spiel ist gespeichert. Beim nächsten Mal geht es genau dort weiter.') + '</p>' +
-      '<form id="timeup-form" class="stack" novalidate><label class="field" for="timeup-pw">Eltern-Passwort für 15 Minuten mehr<input id="timeup-pw" type="password" autocomplete="off"></label><p class="status-line" id="timeup-msg" role="alert"></p>' +
-      '<div class="row"><button class="btn" type="button" data-action="timeup-close">Zur Startseite</button><button class="btn secondary" type="submit">+15 Minuten</button></div></form></div></div>';
-    if (!dlg.open) dlg.showModal(); var b = dlg.querySelector('[data-action="timeup-close"]'); if (b) b.focus();
+    var p = state.playtime || {}, rq = p.request, recent = rq && rq.decidedAt && Date.now() - rq.decidedAt < 15 * 60000, first = 'timeup-close', h, body, act;
+    var home = '<button class="btn secondary" type="button" data-action="timeup-close">Zur Startseite</button>';
+    if (p.allowed) {
+      h = rq && rq.status === 'approved' && recent ? '<span translate="no">' + esc(rq.by) + '</span> <span>hat ja gesagt</span>' : 'Du darfst weiterspielen';
+      body = '<p>' + (p.remainingMin !== null ? 'Du hast jetzt ' + p.remainingMin + ' Minuten. Viel Spaß!' : 'Viel Spaß!') + '</p>';
+      act = (state.timeupGame && GAME[state.timeupGame] ? '<button class="btn" type="button" data-action="timeup-resume">Weiterspielen</button>' : '') + home; first = state.timeupGame ? 'timeup-resume' : first;
+    } else if (rq && rq.status === 'open') {
+      h = '<span class="spin" aria-hidden="true"></span>Gefragt bei deinen Eltern …';
+      body = '<p>Du bekommst gleich eine Antwort. Du hast um ' + rq.minutes + ' Minuten gebeten.</p>';
+      act = '<button class="btn secondary" type="button" data-action="timeup-withdraw">Anfrage zurückziehen</button>' + home;
+    } else if (timeupPick && p.canRequest) {
+      h = 'Wie viel möchtest du?'; body = '<p>Deine Eltern bekommen eine Nachricht und entscheiden.</p>';
+      act = '<button class="btn" type="button" data-timeup-ask="15">15 Minuten</button><button class="btn" type="button" data-timeup-ask="30">30 Minuten</button><button class="btn secondary" type="button" data-action="timeup-back">Zurück</button>';
+      first = null;
+    } else {
+      timeupPick = false;
+      h = p.reason === 'window' ? 'Jetzt ist keine Spielzeit' : 'Für heute ist Schluss';
+      body = '<p>' + (p.reason === 'window' ? 'Spielen ist von ' + esc(p.windowFrom || '') + ' bis ' + esc(p.windowTo || '') + ' Uhr erlaubt.' : 'Dein Spiel ist gespeichert. Beim nächsten Mal geht es genau dort weiter.') + '</p>' +
+        (rq && recent && rq.status === 'denied' ? '<p class="timeup-answer"><span translate="no">' + esc(rq.by) + '</span> <span>hat nein gesagt. Heute nicht mehr.</span></p>' : '') +
+        (rq && recent && rq.status === 'expired' ? '<p class="timeup-answer">Keine Antwort bekommen.</p>' : '');
+      act = (p.canRequest ? '<button class="btn" type="button" data-action="timeup-ask">' + (p.reason === 'window' ? 'Ausnahme erbitten' : 'Mehr Zeit erbitten') + '</button>' : '') + home;
+      if (p.canRequest) { first = 'timeup-ask'; body += '<p class="muted small">' + (p.requestsLeft === 1 ? 'Heute ist noch 1 Anfrage möglich.' : 'Heute sind noch ' + p.requestsLeft + ' Anfragen möglich.') + '</p>'; }
+      act += '</div><details class="timeup-pw"><summary>Eltern sind da? Mit Eltern-Passwort verlängern</summary>' +
+        '<form id="timeup-form" class="stack" novalidate><label class="field" for="timeup-pw">Eltern-Passwort für 15 Minuten mehr<input id="timeup-pw" type="password" autocomplete="off"></label><p class="status-line" id="timeup-msg" role="alert"></p>' +
+        '<div class="row"><button class="btn secondary" type="submit">+15 Minuten</button></div></form></details><div>';
+    }
+    dlg.innerHTML = '<div class="sheet"><div class="sheet-body stack"><h2 id="timeup-title">' + h + '</h2>' + body + '<div class="row">' + act + '</div></div></div>';
+    if (!dlg.open) dlg.showModal();
+    var b = first ? dlg.querySelector('[data-action="' + first + '"]') : dlg.querySelector('[data-timeup-ask]'); if (b) b.focus();
   }
+  function refreshTimeUp() { var dlg = document.getElementById('timeup'); if (dlg && dlg.open) showTimeUp(); }
+  /* ---------- Zeit-Anfragen für Eltern (10.3) ---------- */
+  function reqText(r) { return r.reason === 'window' ? r.childDisplay + ' bittet um eine Ausnahme: ' + r.minutes + ' Minuten spielen' : r.childDisplay + ' möchte ' + r.minutes + ' Minuten länger spielen'; }
+  function reqActions(r) {
+    return '<span class="row req-actions">' + [15, 30, 60].map(function (m, i) { return '<button class="btn small' + (i ? ' secondary' : '') + '" type="button" data-req="' + esc(r.id) + '" data-req-min="' + m + '" aria-label="' + esc(r.childDisplay) + ': ' + m + ' Minuten erlauben">+' + m + ' Min.</button>'; }).join('') +
+      '<button class="btn small secondary danger" type="button" data-req="' + esc(r.id) + '" data-req-deny="1" aria-label="Anfrage von ' + esc(r.childDisplay) + ' ablehnen">Ablehnen</button></span>';
+  }
+  function reqMeta(r) {
+    var st = r.status === 'approved' ? '+' + r.grantedMin + ' Min. erlaubt von ' + r.by : r.status === 'denied' ? 'abgelehnt von ' + r.by : r.status === 'expired' ? 'verfallen (keine Antwort in 30 Min.)' : r.status === 'withdrawn' ? 'zurückgezogen' : '';
+    return (r.game ? '<span translate="no">' + esc(r.game) + '</span> · ' : '') + '<span>' + esc(fmtTime(r.at)) + '</span>' + (st ? ' · <span>' + esc(st) + '</span>' : '');
+  }
+  function loadRequests() {
+    if (!state.me || state.me.role === 'child') return Promise.resolve();
+    return api('GET', '/api/time-requests').then(function (r) { state.requests = r.requests; renderReqBar(); if (currentView === 'anfragen') renderReqList(); }, function () { return null; });
+  }
+  function renderReqBar() {
+    var bar = document.getElementById('reqbar'), open = (state.requests || []).filter(function (r) { return r.status === 'open'; });
+    if (!state.me || !open.length || currentView === 'anfragen') { if (bar) bar.remove(); return; }
+    if (!bar) { bar = document.createElement('section'); bar.id = 'reqbar'; bar.className = 'reqbar'; bar.setAttribute('aria-label', 'Offene Zeit-Anfragen'); document.body.appendChild(bar); }
+    var r = open[0];
+    bar.innerHTML = '<div class="row">' + avatar({ color: r.color, display: r.childDisplay }, true) + '<span class="grow"><b>' + esc(reqText(r)) + '</b><br><span class="muted small">' + reqMeta(r) + (open.length > 1 ? ' · <a href="#anfragen">' + (open.length === 2 ? '1 weitere Anfrage' : (open.length - 1) + ' weitere Anfragen') + '</a>' : '') + '</span></span></div>' + reqActions(r);
+  }
+  function renderReqList() {
+    var box = $('#req-list'), list = state.requests; if (!box) return;
+    box.innerHTML = !list ? '<p class="muted">Lade …</p>' : !list.length ? '<div class="empty"><p class="muted">Keine Anfragen in den letzten 7 Tagen.</p></div>' : '<ul class="list">' + list.map(function (r) {
+      return '<li class="person req-' + r.status + '">' + avatar({ color: r.color, display: r.childDisplay }, true) + '<span class="grow"><b>' + esc(reqText(r)) + '</b><br><span class="muted">' + reqMeta(r) + '</span></span>' + (r.status === 'open' ? reqActions(r) : '') + '</li>';
+    }).join('') + '</ul>';
+  }
+  RENDER.anfragen = function () {
+    $('#main').innerHTML = '<h1>Anfragen</h1><p class="muted">Ist die Spielzeit um, können Kinder um 15 oder 30 Minuten bitten. Du entscheidest hier oder direkt in der Mitteilung. Wer zuerst entscheidet, gilt. Offene Anfragen verfallen nach 30 Minuten. Wie oft gefragt werden darf, stellst du im Profil beim Kind ein.</p><div id="req-list" class="section"></div>';
+    renderReqList(); loadRequests();
+  };
 
   /* ---------- Bibliothek ---------- */
   function filtered() {
@@ -575,7 +688,7 @@
   RENDER.mitteilungen = function () {
     var list = state.notifications;
     $('#main').innerHTML = '<h1>Mitteilungen</h1>' + (list.length ? '<ul class="list">' + list.map(function (n) {
-      var act = n.type === 'invite' && n.data ? '<button class="btn small" type="button" data-join-code="' + esc(n.data.code) + '">Beitreten</button>' : n.type === 'friend-request' ? '<a class="btn small secondary" href="#freunde">Ansehen</a>' : n.type === 'dm' && n.data ? '<a class="btn small secondary" href="#chat" data-dm="' + esc(n.data.from) + '">Antworten</a>' : '';
+      var act = n.type === 'invite' && n.data ? '<button class="btn small" type="button" data-join-code="' + esc(n.data.code) + '">Beitreten</button>' : n.type === 'friend-request' ? '<a class="btn small secondary" href="#freunde">Ansehen</a>' : n.type === 'dm' && n.data ? '<a class="btn small secondary" href="#chat" data-dm="' + esc(n.data.from) + '">Antworten</a>' : n.type === 'timereq' ? '<a class="btn small secondary" href="#anfragen">Entscheiden</a>' : '';
       return '<li class="notif' + (n.read ? '' : ' unread') + '"><span class="grow">' + esc(n.text) + '<br><span class="muted">' + fmtTime(n.at) + '</span></span>' + act + '</li>';
     }).join('') + '</ul>' : '<div class="empty"><p class="muted">Keine Mitteilungen. Hier erscheinen Freundschaftsanfragen, Nachrichten und Einladungen.</p></div>');
     if (list.some(function (n) { return !n.read; })) api('POST', '/api/notifications/read', {}).then(function () { state.notifications.forEach(function (n) { n.read = true; }); updateBadge(); });
@@ -610,6 +723,8 @@
       '<label class="field" for="kid-f-' + esc(c.id) + '">Erlaubt von<input type="time" id="kid-f-' + esc(c.id) + '" data-kid-from="' + esc(c.id) + '" value="' + esc(c.windowFrom || '') + '"></label>' +
       '<label class="field" for="kid-t-' + esc(c.id) + '">bis<input type="time" id="kid-t-' + esc(c.id) + '" data-kid-to="' + esc(c.id) + '" value="' + esc(c.windowTo || '') + '"></label>' +
       '<label class="field" for="kid-w-' + esc(c.id) + '">Am Wochenende<select id="kid-w-' + esc(c.id) + '" data-kid-weekend="' + esc(c.id) + '">' + [[0, 'wie unter der Woche'], [30, '+30 Minuten'], [60, '+60 Minuten']].map(function (x) { return o(x[0], x[1], (c.weekendBonus || 0) === x[0]); }).join('') + '</select></label>' +
+      '<label class="field" for="kid-q-' + esc(c.id) + '">Anfragen pro Tag<select id="kid-q-' + esc(c.id) + '" data-kid-req="' + esc(c.id) + '">' + [[0, 'keine'], [1, '1'], [2, '2'], [3, '3'], [5, '5']].map(function (x) { return o(x[0], x[1], c.requestsPerDay === x[0]); }).join('') + '</select></label>' +
+      '<label class="field" for="kid-x-' + esc(c.id) + '">Ausnahmen bis<select id="kid-x-' + esc(c.id) + '" data-kid-exc="' + esc(c.id) + '">' + [['', 'nie'], ['20:00', '20:00 Uhr'], ['21:00', '21:00 Uhr'], ['22:00', '22:00 Uhr']].map(function (x) { return o(x[0], x[1], (c.exceptionUntil || '') === x[0]); }).join('') + '</select></label>' +
       '<span class="muted kid-today">Heute gespielt: ' + (pt.usedMin || 0) + ' Min.' + (pt.limitMin ? ' von ' + pt.limitMin : '') + '</span>' +
       (pt.limitMin || c.windowFrom ? '<button class="btn small secondary" type="button" data-kid-extend="' + esc(c.id) + '">Heute +15 Min.</button>' : '');
   }
@@ -681,9 +796,35 @@
         '<button class="btn secondary" type="button" data-action="logout">' + icon('logout') + ' Nur in RetroHub abmelden</button></div>'
         : '<button class="btn secondary" type="button" data-action="logout">' + icon('logout') + ' Abmelden</button>') + '</section></div>' +
       '<section class="panel section stack" aria-labelledby="st-ctl"><h2 id="st-ctl">Steuerung</h2><p class="muted">Änderst du im Spiel über das Emulator-Menü „Steuerung“ die Tasten, speichert RetroHub das in deinem Konto – pro System. Beim nächsten Start gilt die Belegung auf jedem Gerät. Lautstärke und Bildfilter bleiben pro Gerät.</p><div id="st-ctl-list"><p class="muted">Lade …</p></div></section>' +
-      '<section class="panel section stack" aria-labelledby="st-gc"><h2 id="st-gc">Auf diesem Gerät</h2><div id="st-gc-box" class="stack">' + gcHTML() + '</div></section>';
-    loadControls();
+      '<section class="panel section stack" aria-labelledby="st-gc"><h2 id="st-gc">Auf diesem Gerät</h2><div id="st-gc-box" class="stack">' + gcHTML() + '</div></section>' +
+      (state.me.role !== 'child' ? '<section class="panel section stack" aria-labelledby="st-tv"><h2 id="st-tv">Fernseher und Profilwahl</h2><p class="muted">Ein eingerichteter Fernseher zeigt ohne Anmeldung „Wer spielt?“. Kinder starten mit einem Druck auf ihr Profil, Erwachsene mit ihrer 4-stelligen Fernseher-PIN. Über den Fernseher gibt es keine Administration.</p><div id="st-tv-box"><p class="muted">Lade …</p></div></section>' : '');
+    loadControls(); if (state.me.role !== 'child') loadTvSettings();
   };
+  function loadTvSettings() {
+    Promise.all([api('GET', '/api/tv/candidates'), api('GET', '/api/tv/devices'), api('GET', '/api/me/tv-pin')]).then(function (r) {
+      var box = $('#st-tv-box'); if (!box) return;
+      var cand = r[0].candidates, devs = r[1].devices, cur = devs.filter(function (d) { return d.current; })[0], onTv = state.via === 'tv';
+      var inCur = function (id) { return cur ? cur.profiles.some(function (x) { return x.id === id; }) : (cand.filter(function (c) { return c.id === id; })[0] || {}).role === 'child' || id === state.me.id; };
+      var pinCur = function (id) { return cur ? cur.pinFor.indexOf(id) !== -1 : false; };
+      if (onTv) { box.innerHTML = '<p class="muted">Am Fernseher lässt sich das nicht ändern. Melde dich dafür an einem anderen Gerät mit Passwort an.</p>'; return; }
+      box.innerHTML =
+        '<form id="tvpin-form" class="inline-form" novalidate><label class="field" for="tvpin-new">Deine Fernseher-PIN (' + (r[2].hasTvPin ? 'gesetzt' : 'noch keine') + ')<input id="tvpin-new" type="password" inputmode="numeric" autocomplete="off" maxlength="4" pattern="[0-9]{4}" placeholder="4 Ziffern"></label>' +
+          (state.hasPassword === false ? '' : '<label class="field" for="tvpin-pw">Aktuelles Passwort<input id="tvpin-pw" type="password" autocomplete="current-password"></label>') +
+          '<button class="btn" type="submit">PIN speichern</button>' + (r[2].hasTvPin ? '<button class="btn secondary" type="button" data-action="tvpin-remove">PIN entfernen</button>' : '') + '</form>' +
+        '<h3 class="section">' + (cur ? 'Dieses Gerät: „' + esc(cur.name) + '“' : 'Dieses Gerät als Fernseher einrichten') + '</h3>' +
+        '<form id="tvdev-form" class="stack" novalidate><label class="field" for="tvdev-name">Name des Geräts<input id="tvdev-name" maxlength="40" value="' + esc(cur ? cur.name : 'Wohnzimmer-TV') + '"></label>' +
+          '<fieldset class="field"><legend>Profile auf diesem Gerät</legend><ul class="list">' + cand.map(function (c) {
+            var adult = c.role !== 'child';
+            return '<li class="person"><label class="check grow"><input type="checkbox" data-tvp="' + esc(c.id) + '"' + (inCur(c.id) ? ' checked' : '') + '> <span><b>' + esc(c.display) + '</b> <span class="muted">' + (c.self ? '· du' : adult ? '· erwachsen' : '· Kind') + (adult && !c.hasPin ? ' · erscheint erst mit Fernseher-PIN' : '') + '</span></span></label>' +
+              (adult ? '<span class="tag">' + (c.hasPin ? 'mit PIN' : 'ohne PIN') + '</span>' : '<label class="check"><input type="checkbox" data-tvpin="' + esc(c.id) + '"' + (pinCur(c.id) ? ' checked' : '') + '> PIN verlangen</label>') + '</li>';
+          }).join('') + '</ul></fieldset>' +
+          '<div class="row"><button class="btn" type="submit">' + (cur ? 'Änderungen speichern' : 'Dieses Gerät einrichten') + '</button><span class="muted small">Gilt nur für diesen Browser auf diesem Gerät.</span></div></form>' +
+        (devs.length ? '<h3 class="section">Eingerichtete Fernseher</h3><ul class="list">' + devs.map(function (d) {
+          return '<li class="person"><span class="grow"><b>' + esc(d.name) + '</b>' + (d.current ? ' <span class="tag ok">dieses Gerät</span>' : '') + '<br><span class="muted">' + esc(d.profiles.map(function (x) { return x.display; }).join(', ') || 'keine Profile') + (d.lastSeen ? ' · zuletzt ' + esc(fmtTime(d.lastSeen)) : '') + '</span></span>' +
+            '<button class="btn small secondary" type="button" data-tvdev-ren="' + esc(d.id) + '">Umbenennen</button><button class="btn small secondary danger" type="button" data-tvdev-del="' + esc(d.id) + '" aria-label="' + esc(d.name) + ' entfernen">Entfernen</button></li>';
+        }).join('') + '</ul><p class="muted small">„Entfernen“ beendet sofort alle Anmeldungen auf dem Gerät.</p>' : '');
+    }, errToast);
+  }
   function coreSystems(core) { return SYSTEMS.filter(function (s) { return s.core === core || s.altCore === core; }).map(function (s) { return s.name + (s.altCore === core ? ' (Schnell)' : ''); }).join(', ') || core; }
   function loadControls() {
     api('GET', '/api/me/controls').then(function (r) {
@@ -700,7 +841,8 @@
   RENDER.admin = function () {
     var rights = function (id) { return '<label class="check"><input type="checkbox" id="' + id + '"> Ich besitze die Rechte an diesen Dateien (eigene Sicherung, freie Lizenz oder Homebrew).</label>'; };
     $('#main').innerHTML = '<h1>Administration</h1>' +
-      '<section class="panel" aria-labelledby="ad-add"><h2 id="ad-add">Spiele hinzufügen</h2><div class="tabs" role="tablist" aria-label="Quelle">' +
+      '<section class="panel" aria-labelledby="ad-health"><div class="section-head"><h2 id="ad-health">Zustand</h2><span id="ad-health-tag"></span></div><div id="ad-healthlist"><p class="muted">Lade …</p></div></section>' +
+      '<section class="panel section" aria-labelledby="ad-add"><h2 id="ad-add">Spiele hinzufügen</h2><div class="tabs" role="tablist" aria-label="Quelle">' +
         [['add', 'Upload'], ['url', 'Von URL'], ['folder', 'Aus Ordner']].map(function (t) { return '<button type="button" role="tab" class="btn small' + (adminTab === t[0] ? '' : ' secondary') + '" aria-selected="' + (adminTab === t[0]) + '" data-admin-tab="' + t[0] + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         '<div id="ad-tab-add"' + (adminTab === 'add' ? '' : ' hidden') + '><form id="lib-upload-form" class="stack" novalidate><div class="grid-2"><label class="field" for="up-system">System' + sysSelect('up-system', 'nes') + '</label><label class="field" for="up-title">Titel<input id="up-title" maxlength="60" placeholder="aus dem Dateinamen"></label>' +
           '<label class="field" for="up-players">Spieler<select id="up-players"><option>1</option><option selected>2</option><option>4</option></select></label><label class="field" for="up-files">Dateien (mehrere = ein Spiel, z. B. CUE + BIN)<input id="up-files" type="file" multiple></label></div>' + rights('up-rights') +
@@ -741,7 +883,20 @@
       var box = $('#ad-settings'); if (!box) return;
       box.innerHTML = '<fieldset class="field"><legend>Neue Konten</legend><label class="check"><input type="radio" name="registration" value="open"' + (s.registration === 'open' ? ' checked' : '') + '> Registrierung offen</label><label class="check"><input type="radio" name="registration" value="closed"' + (s.registration !== 'open' ? ' checked' : '') + '> Registrierung geschlossen</label></fieldset>';
     }, errToast);
-    loadAdminUsers(); loadCores(); loadAudit(); loadUpdate(); loadStorage();
+    loadAdminUsers(); loadCores(); loadAudit(); loadUpdate(); loadStorage(); loadHealth();
+  }
+  /* Zustand (10.3): dieselben Prüfungen, die ein Heimnetz-Portal über /api/portal/health abfragt */
+  var HEALTH_TAG = { ok: ['ok', 'Alles in Ordnung'], warn: ['warn', 'Hinweis'], err: ['err', 'Störung'] };
+  function loadHealth() {
+    return api('GET', '/api/admin/health').then(function (h) {
+      state.healthLevel = h.status; markUpdate();
+      var box = $('#ad-healthlist'), tag = $('#ad-health-tag'); if (!box) return;
+      var t = HEALTH_TAG[h.status] || HEALTH_TAG.ok; tag.innerHTML = '<span class="tag ' + t[0] + '">' + t[1] + '</span>';
+      box.innerHTML = '<ul class="health-list">' + h.checks.map(function (c) {
+        var act = c.key === 'backup' && c.level !== 'ok' ? '<button class="btn small secondary" type="button" data-action="backup-create">Jetzt sichern</button>' : c.key === 'emu' && c.level !== 'ok' ? '<a class="btn small secondary" href="#ad-emu" data-action="goto-emu">Emulatoren</a>' : '';
+        return '<li><span class="hdot ' + esc(c.level) + '" aria-hidden="true"></span><span class="grow">' + (c.level !== 'ok' ? '<b>' + esc(c.text) + '</b>' : esc(c.text)) + '<span class="sr-only">' + (c.level === 'err' ? ' (Störung)' : c.level === 'warn' ? ' (Hinweis)' : '') + '</span></span>' + act + '</li>';
+      }).join('') + '</ul><p class="muted small">Ein Heimnetz-Portal wie HomeHub kann diesen Zustand mit dem Portal-Schlüssel abfragen und bei Störungen benachrichtigen.</p>';
+    }, function () { return null; });
   }
   /* Hinweis auf neue Versionen (9.7): nur auf Knopfdruck oder wöchentlich, wenn eingeschaltet */
   function updateHTML(s) {
@@ -774,6 +929,7 @@
         rows.map(function (r) { return '<tr><td>' + esc(r.user) + '</td><td>' + esc(r.title) + '</td><td class="n">' + r.count + '</td><td class="n">' + esc(fmtSize(r.size)) + '</td><td>' + esc(new Date(r.at).toLocaleDateString(LOC)) + '</td><td>' + (r.old ? '<button class="btn small secondary" type="button" data-prune-uid="' + esc(r.uid) + '" data-prune-game="' + esc(r.game) + '" data-prune-info="' + esc(r.old + ' ältere Spielstände (' + fmtSize(r.oldBytes) + ') von ' + r.user + ' in „' + r.title + '“') + '">Alte löschen</button>' : '<span class="muted small">nichts Altes</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>' +
         '<div class="row section"><label class="field" for="stor-age">Spielstände älter als<select id="stor-age">' + st.ages.map(function (d) { return '<option value="' + d + '"' + (d === 365 ? ' selected' : '') + '>' + (d === 180 ? '6 Monate' : d === 365 ? '1 Jahr' : '2 Jahre') + '</option>'; }).join('') + '</select></label><button class="btn secondary" type="button" data-action="prune-age">Löschen …</button></div>'
         : '<p class="muted section">Noch keine Spielstände auf dem Server.</p>') +
+      (t.history ? '<div class="row section"><span>Spielstand-Verlauf: <b>' + esc(fmtSize(t.history)) + '</b></span><button class="btn small secondary" type="button" data-action="prune-hist">Verlauf älter als 7 Tage löschen</button></div>' : '') +
       '<p class="muted small">„Alte löschen“ behält den automatischen Spielstand, den Spielstand im Spiel (SRAM) und den neuesten Speicherplatz. Gelöschte Spielstände liegen noch ' + st.trashDays + ' Tage im Papierkorb auf dem Server, danach sind sie weg. Spieldateien und Cover löscht diese Ansicht nie.</p>';
   }
   function renderStorage() { var b = $('#ad-storage'); if (b && storageData) b.innerHTML = storageHTML(storageData); }
@@ -1000,8 +1156,8 @@
     }, errToast);
   }
   RENDER.mehr = function () {
-    var links = [['favoriten', 'heart', 'Favoriten'], ['couch', 'tv', 'Couch-Modus'], ['turniere', 'trophy', 'Turniere'], ['chat', 'chat', 'Chat'], ['mitteilungen', 'bell', 'Mitteilungen'], ['profil', 'user', 'Profil'], ['einstellungen', 'settings', 'Einstellungen'], ['admin', 'shield', 'Administration']]
-      .filter(function (l) { return !(ADULT_ONLY[l[0]] && state.me.role === 'child') && !(l[0] === 'admin' && state.me.role !== 'admin'); });
+    var links = [['favoriten', 'heart', 'Favoriten'], ['couch', 'tv', 'Couch-Modus'], ['turniere', 'trophy', 'Turniere'], ['chat', 'chat', 'Chat'], ['mitteilungen', 'bell', 'Mitteilungen'], ['profil', 'user', 'Profil'], ['anfragen', 'clock', 'Anfragen'], ['einstellungen', 'settings', 'Einstellungen'], ['admin', 'shield', 'Administration']]
+      .filter(function (l) { return !(ADULT_ONLY[l[0]] && state.me.role === 'child') && !(l[0] === 'admin' && (state.me.role !== 'admin' || state.via === 'tv')); });
     $('#main').innerHTML = '<h1>Mehr</h1><nav aria-label="Weitere Bereiche" class="more-grid">' + links.map(function (l) { return '<a href="#' + l[0] + '">' + icon(l[1]) + l[2] + '</a>'; }).join('') + '</nav>';
     markUpdate();
   };
@@ -1039,11 +1195,40 @@
       (s.threads ? '<p class="muted">Dieses System braucht einen aktuellen Browser und ein leistungsfähiges Gerät.</p>' : '') +
       '<p class="muted">' + (s.noStates ? 'Spielstände: Dieses System kann keine Spielstände speichern. Speichert das Spiel selbst (z. B. auf Diskette), bleibt das erhalten, solange es läuft.' : 'Spielstände: 3 Speicherplätze plus automatisches Speichern beim Beenden.') + ' Netplay (experimentell) über das Globus-Symbol im Spiel.</p>' +
       '<div class="row"><button type="button" class="btn" data-play="' + esc(g.id) + '"' + (reason ? ' disabled' : '') + '>' + (reason ? 'Nicht spielbereit' : 'Spiel starten') + '</button>' +
-      '<button type="button" class="btn secondary fav-inline" data-fav="' + esc(g.id) + '" aria-pressed="' + isFav(g.id) + '">' + (isFav(g.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten') + '</button></div></div>';
+      '<button type="button" class="btn secondary fav-inline" data-fav="' + esc(g.id) + '" aria-pressed="' + isFav(g.id) + '">' + (isFav(g.id) ? 'Aus Favoriten entfernen' : 'Zu Favoriten') + '</button>' +
+      (s.noStates ? '' : '<button type="button" class="btn secondary" data-save-hist="' + esc(g.id) + '">Spielstand-Verlauf</button>') + '</div></div>';
     $('#detail').showModal();
     var start = $('#detail [data-play]:not([disabled])') || $('#detail .close'); start.focus();
   }
   function closeDetail() { var d = $('#detail'); if (d.open) d.close(); }
+  /* Spielstand-Verlauf (10.3): überschriebene und gelöschte Stände eines Spiels, auch vom Emulator „Schnell“ */
+  var HIST_FROM = { auto: 'Automatisch beim Beenden', 1: 'Platz 1', 2: 'Platz 2', 3: 'Platz 3', sram: 'Speicher im Spiel' };
+  function openSaveHistory(gid, keepFocus) {
+    var g = GAME[gid]; if (!g) return; var sy = SYS[g.system] || {};
+    var keys = [g.id].concat(sy.altCore ? [g.id + '-fast'] : []);
+    Promise.all(keys.map(function (k) { return api('GET', '/api/saves/' + k + '/history').then(function (r) { return r.history.map(function (h) { h.key = k; return h; }); }); })).then(function (lists) {
+      var list = [].concat.apply([], lists).sort(function (a, b) { return b.kept - a.kept; }), bytes = list.reduce(function (a, h) { return a + h.size; }, 0);
+      var dlg = document.getElementById('savehist');
+      if (!dlg) { dlg = document.createElement('dialog'); dlg.id = 'savehist'; dlg.setAttribute('aria-labelledby', 'savehist-title'); document.body.appendChild(dlg); }
+      dlg.dataset.gid = g.id;
+      dlg.innerHTML = '<div class="sheet"><div class="sheet-head"><div><h2 id="savehist-title">Verlauf – ' + esc(g.title) + '</h2><p class="muted">' + (list.length ? list.length + (list.length === 1 ? ' älterer Stand' : ' ältere Stände') + ', ' + esc(fmtSize(bytes)) : 'Noch keine älteren Stände') + '</p></div>' +
+        '<button type="button" class="icon-btn close" data-action="savehist-close" aria-label="Dialog schließen">' + icon('close') + '</button></div><div class="sheet-body stack">' +
+        (list.length ? '<fieldset class="hist-list"><legend class="sr-only">Älteren Stand wählen</legend>' + list.map(function (h, i) {
+          return '<label class="hist-item"><input type="radio" name="hist-pick" value="' + esc(h.key + '|' + h.id) + '" data-slot="' + esc(h.slot) + '"' + (i ? '' : ' checked') + '>' +
+            (h.thumb ? '<img class="save-thumb" src="' + esc(h.thumb) + '" alt="">' : '<span class="save-thumb empty" aria-hidden="true"></span>') +
+            '<span class="grow"><b>' + esc(fmtTime(h.at)) + '</b><br><span class="muted"><span>' + esc(HIST_FROM[h.slot] || h.slot) + '</span>' + (h.label ? ' <span translate="no">„' + esc(h.label) + '“</span>' : '') + (/-fast$/.test(h.key) ? ' <span>· Emulator „Schnell“</span>' : '') + ' <span>· ersetzt ' + esc(fmtTime(h.kept)) + '</span></span></span></label>';
+        }).join('') + '</fieldset>' +
+          '<div class="row"><label class="field" for="hist-slot">Wiederherstellen in<select id="hist-slot">' + [['auto', 'Automatisch (Weiterspielen)'], ['1', 'Platz 1'], ['2', 'Platz 2'], ['3', 'Platz 3'], ['sram', 'Speicher im Spiel']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === list[0].slot ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label>' +
+          '<button class="btn" type="button" data-action="hist-restore">Wiederherstellen</button><button class="btn secondary" type="button" data-action="hist-del">Löschen</button></div>' +
+          '<p class="muted small">Der Stand, der jetzt im gewählten Platz liegt, kommt dabei selbst in den Verlauf. So lässt sich jeder Schritt rückgängig machen.</p>'
+          : '<p class="muted">Sobald ein Spielstand überschrieben oder gelöscht wird, landet der alte hier.</p>') +
+        '<p class="muted small">RetroHub hebt bis zu 10 ältere Stände je Spiel 30 Tage lang auf.</p></div></div>';
+      if (!dlg.open) dlg.showModal();
+      var f = keepFocus ? null : dlg.querySelector('input[name="hist-pick"]:checked') || dlg.querySelector('.close'); if (f) f.focus();
+    }, errToast);
+  }
+  function histPick() { var r = document.querySelector('#savehist input[name="hist-pick"]:checked'); return r ? { key: r.value.split('|')[0], id: r.value.split('|')[1] } : null; }
+  document.addEventListener('change', function (e) { if (e.target && e.target.name === 'hist-pick') { var sl = $('#hist-slot'); if (sl) sl.value = e.target.dataset.slot; } });
   function closeDialogs() { closeDetail(); var p = $('#player'); if (p.open) p.close(); }
   $('#detail').addEventListener('close', function () { if (lastFocus && document.contains(lastFocus) && !$('#player').open) lastFocus.focus(); });
   $('#detail').addEventListener('click', function (e) { if (e.target === e.currentTarget) closeDetail(); });
@@ -1246,7 +1431,7 @@
   $('#player').addEventListener('cancel', function (e) { var sg = session && session.game; if (sg && sg.ejs && sg.started) { e.preventDefault(); requestClose(); } });
   $('#player').addEventListener('close', function () {
     if (!session) return; var s = session, sec = Math.round((Date.now() - s.start) / 1000); session = null; $('#stage').innerHTML = '';
-    clearInterval(s.tickTimer); api('POST', '/api/me/playtime/stop').catch(function () { return null; }); if (s.timeUp) setTimeout(showTimeUp, 50);
+    clearInterval(s.tickTimer); api('POST', '/api/me/playtime/stop').catch(function () { return null; }); if (s.timeUp) { state.timeupGame = s.id; timeupPick = false; setTimeout(showTimeUp, 50); }
     postProgress({ game: s.id, seconds: sec, rounds: sec >= 10 ? 1 : 0 }).then(function () { if (currentView === 'home' || currentView === 'profil') RENDER[currentView](); });
     if (s.returnTo && document.contains(s.returnTo)) s.returnTo.focus(); else $('#main').focus();
   });
@@ -1323,7 +1508,8 @@
       case 'presence': if (state.friends) { state.friends.friends.forEach(function (f) { if (f.id === m.id) f.online = m.online; }); if (currentView === 'freunde') RENDER.freunde(); if (currentView === 'chat') renderChannels(); } break;
       case 'friends': if (state.me.role !== 'child') loadFriends(); break;
       case 'tournaments': if (state.tournaments) loadTournaments(); break;
-      case 'playtime': loadPlaytime(); break;
+      case 'playtime': loadPlaytime().then(refreshTimeUp); break;
+      case 'timereq': if (state.me.role === 'child') loadPlaytime().then(refreshTimeUp); else loadRequests(); break;
       case 'library': refreshCatalog().then(function () { if (currentView === 'spiele') renderResults(); else if (currentView === 'home') RENDER.home(); else if (currentView === 'admin') { renderAdminGames(); renderBios(); } }); break;
       default: break;
     }
@@ -1366,6 +1552,43 @@
     if (d.collDel) { if (!window.confirm('Sammlung löschen? Die Spiele bleiben erhalten.')) return; api('DELETE', '/api/admin/collections/' + d.collDel).then(function () { toast('Sammlung gelöscht'); refreshCatalog().then(renderAdminGames); }, errToast); return; }
     if (d.pruneUid) { pruneSaves({ uid: d.pruneUid, game: d.pruneGame }, d.pruneInfo); return; }
     if (d.gcDel) { GC.remove(d.gcDel).then(function () { toast('Vom Gerät entfernt'); renderGc(); }); return; }
+    if (d.saveHist) { openSaveHistory(d.saveHist); return; }
+    if (d.action === 'goto-emu') { e.preventDefault(); var emh = $('#ad-emu'); if (emh) emh.scrollIntoView({ block: 'start' }); return; }
+    if (d.tvPick) { var tp = (tvPick.list || []).filter(function (y) { return y.id === d.tvPick; })[0]; if (!tp) return; if (tp.needsPin) { tvPick.pin = tp.id; tvPick.entered = ''; tvPick.msg = ''; renderTvPicker(); } else tvPickLogin(tp.id); return; }
+    if (d.pinKey) { tvPinKey(d.pinKey); return; }
+    if (d.action === 'tv-pick-back') { tvPick.pin = null; tvPick.entered = ''; renderTvPicker(); return; }
+    if (d.action === 'tv-pw-login') { state.tvLoginForm = true; route(true); return; }
+    if (d.action === 'tv-pick-show') { state.tvLoginForm = false; tvPick.list = null; route(true); return; }
+    if (d.action === 'tv-switch') { api('POST', '/api/logout', {}).then(function () { tvPick.list = null; state.tvLoginForm = false; history.replaceState(null, '', '#anmelden'); loggedOut(); }, errToast); return; }
+    if (d.action === 'tvpin-remove') { api('PUT', '/api/me/tv-pin', { pin: null, currentPassword: $('#tvpin-pw') ? $('#tvpin-pw').value : '' }).then(function () { toast('Fernseher-PIN entfernt'); loadTvSettings(); }, errToast); return; }
+    if (d.tvdevRen) { var nn2 = window.prompt('Neuer Name des Geräts:'); if (!nn2) return; api('PATCH', '/api/tv/devices/' + d.tvdevRen, { name: nn2 }).then(function () { toast('Umbenannt'); loadTvSettings(); }, errToast); return; }
+    if (d.tvdevDel) { if (!window.confirm('Fernseher entfernen? Alle Anmeldungen auf dem Gerät enden sofort.')) return; api('DELETE', '/api/tv/devices/' + d.tvdevDel).then(function () { toast('Fernseher entfernt'); api('GET', '/api/session').then(applySession); loadTvSettings(); }, errToast); return; }
+    if (d.action === 'savehist-close') { var shd = document.getElementById('savehist'); if (shd) shd.close(); return; }
+    if (d.action === 'hist-restore' || d.action === 'hist-del') {
+      var hp = histPick(), hgid = document.getElementById('savehist').dataset.gid; if (!hp) return;
+      if (d.action === 'hist-del') { if (!window.confirm('Diesen älteren Stand endgültig löschen?')) return; api('DELETE', '/api/saves/' + hp.key + '/history/' + hp.id).then(function () { toast('Gelöscht'); openSaveHistory(hgid, true); }, errToast); return; }
+      var tslot = $('#hist-slot').value;
+      api('POST', '/api/saves/' + hp.key + '/history/' + hp.id + '/restore', { slot: tslot }).then(function () { toast('Wiederhergestellt in ' + SLOT_NAMES[tslot] + '. Der vorherige Stand liegt im Verlauf.'); openSaveHistory(hgid, true); if (currentView === 'profil') loadSavesList(); }, errToast); return;
+    }
+    if (d.action === 'prune-hist') {
+      api('POST', '/api/admin/storage/prune', { historyOlderThanDays: 7, dryRun: true }).then(function (r) {
+        if (!r.count) { toast('Kein Verlauf älter als 7 Tage'); return; }
+        if (!window.confirm(r.count + ' ältere Stände (' + fmtSize(r.bytes) + ') aus dem Verlauf löschen? Das lässt sich nicht rückgängig machen.')) return;
+        api('POST', '/api/admin/storage/prune', { historyOlderThanDays: 7 }).then(function (x) { toast(x.count + ' Einträge gelöscht'); loadStorage(); }, errToast);
+      }, errToast); return;
+    }
+    if (d.action === 'timeup-ask') { timeupPick = true; showTimeUp(); return; }
+    if (d.action === 'timeup-open') { timeupPick = false; showTimeUp(); return; }
+    if (d.action === 'timeup-back') { timeupPick = false; showTimeUp(); return; }
+    if (d.timeupAsk) { api('POST', '/api/me/playtime/request', { minutes: Number(d.timeupAsk) }).then(function (r) { timeupPick = false; state.playtime = r.playtime; showTimeUp(); }, function (e) { errToast(e); loadPlaytime().then(refreshTimeUp); }); return; }
+    if (d.action === 'timeup-withdraw') { api('DELETE', '/api/me/playtime/request').then(function (r) { state.playtime = r.playtime; showTimeUp(); }, errToast); return; }
+    if (d.action === 'timeup-resume') { var tg = state.timeupGame; document.getElementById('timeup').close(); state.timeupGame = null; if (tg && GAME[tg]) openPlayer(tg); return; }
+    if (d.req) {
+      var body2 = d.reqDeny ? { decision: 'deny' } : { decision: 'approve', minutes: Number(d.reqMin) };
+      $$('[data-req="' + d.req + '"]').forEach(function (b) { b.disabled = true; });
+      api('POST', '/api/time-requests/' + d.req, body2).then(function (r) { toast(d.reqDeny ? 'Abgelehnt – ' + r.request.childDisplay + ' bekommt Bescheid' : r.request.childDisplay + ' hat ' + r.request.grantedMin + ' Minuten mehr'); loadRequests(); }, function (e) { errToast(e); loadRequests(); });
+      return;
+    }
     if (d.action === 'timeup-close') { var tu = document.getElementById('timeup'); if (tu) tu.close(); go('home'); return; }
     if (d.hist) {
       var hb = document.getElementById('hist-' + d.hist), tog = t.hasAttribute('aria-expanded');
@@ -1386,7 +1609,7 @@
     if (a === 'close-detail') closeDetail();
     else if (a === 'reset-filters') resetFilters();
     else if (a === 'auth-switch') { authMode = authMode === 'login' ? 'register' : 'login'; RENDER.anmelden(); }
-    else if (a === 'logout') { var lu = state.me && state.me.id; api('POST', '/api/logout', {}).then(function () { GC.clear(lu); loggedOut('Abgemeldet'); }, errToast); }
+    else if (a === 'logout') { var lu = state.me && state.me.id; api('POST', '/api/logout', {}).then(function () { GC.clear(lu); tvPick.list = null; state.tvLoginForm = false; loggedOut('Abgemeldet'); }, errToast); }
     else if (a === 'app-install' && installPrompt) { var ip = installPrompt; installPrompt = null; ip.prompt(); (ip.userChoice || Promise.resolve({})).then(function () { renderApp(); }); }
     else if (a === 'gc-clear') { if (!window.confirm('Alle gespeicherten Spiele von diesem Gerät löschen? Spielstände bleiben auf dem Server.')) return; GC.clear().then(function () { toast('Spiele von diesem Gerät gelöscht'); renderGc(); }); }
     else if (a === 'portal-login') api('POST', '/api/login/portal', {}).then(function (r) { loggedIn(r.user); }, errToast);
@@ -1416,6 +1639,8 @@
     if (t.dataset && t.dataset.filter) { state.filters[t.dataset.filter] = t.value; renderResults(); return; }
     if (t.id === 'f-playable') { state.filters.playableOnly = t.checked; renderResults(); return; }
     if (t.dataset && t.dataset.kidLimit) { api('PATCH', '/api/children/' + t.dataset.kidLimit, { limitMin: Number(t.value) }).then(function () { toast('Spielzeit gespeichert'); loadKids(); }, errToast); return; }
+    if (t.dataset && t.dataset.kidReq) { api('PATCH', '/api/children/' + t.dataset.kidReq, { requestsPerDay: Number(t.value) }).then(function () { toast('Anfragen gespeichert'); loadKids(); }, errToast); return; }
+    if (t.dataset && t.dataset.kidExc) { api('PATCH', '/api/children/' + t.dataset.kidExc, { exceptionUntil: t.value || null }).then(function () { toast('Ausnahmen gespeichert'); loadKids(); }, errToast); return; }
     if (t.dataset && t.dataset.kidWeekend) { api('PATCH', '/api/children/' + t.dataset.kidWeekend, { weekendBonus: Number(t.value) }).then(function () { toast('Wochenende gespeichert'); loadKids(); }, errToast); return; }
     if (t.dataset && (t.dataset.kidFrom || t.dataset.kidTo)) { var kid = t.dataset.kidFrom || t.dataset.kidTo, fr = $('[data-kid-from="' + kid + '"]').value, to = $('[data-kid-to="' + kid + '"]').value; if ((fr && !to) || (!fr && to)) return; api('PATCH', '/api/children/' + kid, { windowFrom: fr, windowTo: to }).then(function () { toast(fr ? 'Zeitfenster gespeichert' : 'Zeitfenster entfernt'); loadKids(); }, errToast); return; }
     if (t.dataset && t.dataset.coreChoice) { local.set('core.' + t.dataset.coreChoice, t.value); toast(t.value === 'fast' ? 'Schneller Emulator für dieses Spiel auf diesem Gerät' : 'Genauer Emulator (Standard)'); return; }
@@ -1468,6 +1693,11 @@
         .then(function () { toast('Gespeichert'); refreshCatalog().then(function () { renderAdminGames(); renderEdit(eg); }); }, function (e) { em.textContent = e.message; });
       return;
     }
+    if (f.id === 'tvpin-form') { api('PUT', '/api/me/tv-pin', { pin: $('#tvpin-new').value.trim(), currentPassword: $('#tvpin-pw') ? $('#tvpin-pw').value : '' }).then(function () { toast('Fernseher-PIN gespeichert'); loadTvSettings(); }, errToast); return; }
+    if (f.id === 'tvdev-form') {
+      var tvb = { name: $('#tvdev-name').value.trim(), profiles: $$('[data-tvp]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.tvp; }), pinFor: $$('[data-tvpin]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.tvpin; }) };
+      api('POST', '/api/tv/devices', tvb).then(function (r) { toast('Fernseher „' + r.device.name + '“ eingerichtet'); state.tv = { id: r.device.id, name: r.device.name }; loadTvSettings(); }, errToast); return;
+    }
     if (f.id === 'timeup-form') { var tm2 = $('#timeup-msg'); tm2.textContent = ''; api('POST', '/api/me/playtime/extend', { password: $('#timeup-pw').value }).then(function (r) { state.playtime = r.playtime; document.getElementById('timeup').close(); toast('15 Minuten dazugegeben – viel Spaß'); if (currentView === 'home') RENDER.home(); }, function (e) { tm2.textContent = e.message; }); return; }
     if (f.id === 'coll-form') { var cn = $('#coll-name').value.trim(); if (!cn) { toast('Bitte einen Namen eingeben'); return; } api('POST', '/api/admin/collections', { name: cn }).then(function () { toast('Sammlung angelegt'); refreshCatalog().then(function () { renderAdminGames(); var i = $('#coll-name'); if (i) { i.value = ''; i.focus(); } }); }, errToast); return; }
     if (f.id === 'cover-form') {
@@ -1516,23 +1746,27 @@
   function applyProfile() {
     var child = state.me && state.me.role === 'child', admin = state.me && state.me.role === 'admin';
     $$('[data-adult]').forEach(function (a) { a.hidden = !!child; });
-    $$('[data-admin]').forEach(function (a) { a.hidden = !admin; });
+    $$('[data-admin]').forEach(function (a) { a.hidden = !admin || state.via === 'tv'; });
     setConn(state.online);
   }
   // Punkt an „Administration“ und „Mehr“, wenn eine neuere Version bereitsteht (nur Admins)
   function markUpdate() {
-    var on = !!(state.me && state.me.role === 'admin' && state.updateAvail);
+    var on = !!(state.me && state.me.role === 'admin' && state.via !== 'tv' && (state.updateAvail || (state.healthLevel && state.healthLevel !== 'ok')));
+    var why = state.updateAvail ? ', Update verfügbar' : ', Hinweis unter Zustand';
     $$('a[href="#admin"], .bottomnav a[href="#mehr"]').forEach(function (a) {
       var w = a.querySelector('.ico-upd'), svg = a.querySelector('svg.i');
       if (on && !w && svg) {
         w = document.createElement('span'); w.className = 'ico-upd'; svg.parentNode.insertBefore(w, svg); w.appendChild(svg);
-        w.insertAdjacentHTML('beforeend', '<span class="upd-dot" aria-hidden="true"></span><span class="sr-only">, Update verfügbar</span>');
-      } else if (!on && w) { w.parentNode.insertBefore(w.querySelector('svg.i'), w); w.remove(); }
+        w.insertAdjacentHTML('beforeend', '<span class="upd-dot" aria-hidden="true"></span><span class="sr-only">' + why + '</span>');
+      } else if (on && w) { var srw = w.querySelector('.sr-only'); if (srw) srw.textContent = why; }
+      else if (!on && w) { w.parentNode.insertBefore(w.querySelector('svg.i'), w); w.remove(); }
     });
   }
   function checkUpdateDot() {
     if (!state.me || state.me.role !== 'admin') { state.updateAvail = false; markUpdate(); return; }
+    if (state.via === 'tv') return;
     api('GET', '/api/admin/update').then(function (s) { state.updateAvail = !!(s.info && s.info.newer); markUpdate(); }, function () { /* nicht kritisch */ });
+    api('GET', '/api/admin/health').then(function (h) { state.healthLevel = h.status; markUpdate(); }, function () { /* nicht kritisch */ });
   }
 
   /* ---------- Start ---------- */

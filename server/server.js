@@ -1,5 +1,5 @@
 'use strict';
-/* RetroHub-Server 10.2.1 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
+/* RetroHub-Server 10.3.0 – HTTP-API, WebSocket-Echtzeit, Netplay (Socket.IO). Node ≥ 18.
    Lauscht nur auf 127.0.0.1; nginx stellt /api und /ws nach außen bereit. */
 const http = require('http');
 const { VERSION, DATA, PORT, BIND } = require('./lib/config');
@@ -15,6 +15,8 @@ const { autoBackup } = require('./lib/admin');
 require('./lib/update');
 require('./lib/storage');
 require('./lib/sysupdate');
+const { isTvSession } = require('./lib/tvdevices');
+require('./lib/health');
 const couch = require('./lib/couch');
 const { netRoomList, setupNetplay } = require('./lib/netplay');
 
@@ -32,6 +34,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && (req.headers['x-retrohub'] !== '1' || !sameOrigin(req))) fail(403, 'Ungültige Anfrageherkunft');
     const u = portalApiUser(req, url.pathname) || portalSession(req, res, sessionUser(req), url.pathname);
     if (r.opts.auth !== false) need(u, r.opts.role);
+    if (r.opts.role === 'admin' && isTvSession(req)) fail(403, 'Administration am Fernseher nicht möglich – bitte mit Passwort anmelden');
     const params = {}; const mm = r.re.exec(url.pathname); r.keys.forEach((k, i) => { params[k] = decodeURIComponent(mm[i + 1]); });
     const body = req.method === 'GET' || r.opts.raw ? {} : await readBody(req, r.opts.limit || 64 * 1024);
     const out = await r.fn(req, u, body, res, params, url);

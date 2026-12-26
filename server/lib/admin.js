@@ -117,7 +117,8 @@ async function tarStream(entries, out) { // entries: [{name, path}|{name, data}]
   }
   await write(Buffer.alloc(1024)); out.end();
 }
-function backupJson() { return Buffer.from(JSON.stringify({ app: 'RetroHub', kind: 'server-backup', version: VERSION, createdAt: new Date().toISOString(), data: store.snapshot(false), saves: savesSnapshot() })); }
+// Vollständige Sicherung: Spielstände samt Verlauf (10.3)
+function backupJson() { return Buffer.from(JSON.stringify({ app: 'RetroHub', kind: 'server-backup', version: VERSION, createdAt: new Date().toISOString(), data: store.snapshot(false), saves: savesSnapshot(true) })); }
 route('GET', '/api/admin/backup/full', { role: 'admin' }, async (req, u, b, res) => {
   const entries = [{ name: 'retrohub-backup.json', data: backupJson() }];
   for (const g of Object.values(lib())) for (const f of g.files) if (f.src !== 'folder' && fs.existsSync(path.join(LIB_DIR, f.path))) entries.push({ name: 'library/' + f.path, path: path.join(LIB_DIR, f.path) });
@@ -189,8 +190,15 @@ route('POST', '/api/admin/games/install', { role: 'admin' }, (req, u, b) => {
   audit(u, 'emulatoren-nachladen-gestartet', only.join(', ') || 'alle'); return { started: true };
 });
 
-/* Tägliche Sicherung */
-function autoBackup() { const b = store.listBackups()[0]; const ts = b ? fs.statSync(path.join(store.backupDir, b.name)).mtimeMs : 0; if (now() - ts > 864e5) log('Automatische Sicherung:', serverBackup('auto')); }
+/* Tägliche Sicherung; ein Fehler (z. B. volle Platte) beendet den Server nicht, sondern erscheint unter „Zustand“ (10.3) */
+const backupState = { error: null, at: 0 };
+function autoBackup() {
+  try {
+    const b = store.listBackups()[0]; const ts = b ? fs.statSync(path.join(store.backupDir, b.name)).mtimeMs : 0;
+    if (now() - ts > 864e5) { log('Automatische Sicherung:', serverBackup('auto')); backupState.at = now(); }
+    backupState.error = null;
+  } catch (e) { backupState.error = String(e.message || e).slice(0, 160); log('Automatische Sicherung fehlgeschlagen:', e.message); }
+}
 setInterval(autoBackup, 3600e3).unref();
 
-module.exports = { autoBackup };
+module.exports = { autoBackup, backupState };

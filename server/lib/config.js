@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..', '..');
-const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '10.3.0'; } })();
+const VERSION = (() => { try { return fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').trim(); } catch (e) { return '10.4.0'; } })();
 const DATA = process.env.RETROHUB_DATA || '/var/lib/retrohub';
 const PORT = Number(process.env.RETROHUB_PORT || 3000);
 const BIND = process.env.RETROHUB_BIND || '127.0.0.1';
@@ -24,10 +24,13 @@ const PORTAL_NAME = String(process.env.RETROHUB_PORTAL_NAME || 'Anmelde-Portal')
 const PORTAL_KEYFILE = process.env.RETROHUB_PORTAL_API_KEYFILE || '/etc/retrohub/portal-api.key';
 const PORTAL_API_FROM = String(process.env.RETROHUB_PORTAL_API_FROM || '').trim();
 const PORTAL_KEY_HASH = (() => { try { const k = fs.readFileSync(PORTAL_KEYFILE, 'utf8').trim(); return k.length >= 32 ? crypto.createHash('sha256').update(k).digest() : null; } catch (e) { return null; } })();
+// Steuer-Schlüssel (10.4): nur Zeit-Anfragen beantworten und Familiensperre setzen; optional, ohne Datei aus
+const PORTAL_CTRL_KEYFILE = process.env.RETROHUB_PORTAL_CONTROL_KEYFILE || '/etc/retrohub/portal-control.key';
+const PORTAL_CTRL_HASH = (() => { try { const k = fs.readFileSync(PORTAL_CTRL_KEYFILE, 'utf8').trim(); return k.length >= 32 ? crypto.createHash('sha256').update(k).digest() : null; } catch (e) { return null; } })();
 /* Portal-Namen, die nie automatisch angemeldet oder angelegt werden (z. B. technische Konten wie „admin“) */
 const PORTAL_SKIP = new Set(String(process.env.RETROHUB_REMOTE_SKIP || '').toLowerCase().split(/[\s,]+/).filter(Boolean));
 
 module.exports = {
   VERSION, DATA, PORT, BIND, DB_DIR, SETUP_FILE, SOURCES, GAMES_TOOL, SAVE_DIR, SESSION_DAYS,
-  REMOTE_USER, PORTAL_URL, PORTAL_NAME, PORTAL_API_FROM, PORTAL_KEY_HASH, PORTAL_SKIP
+  REMOTE_USER, PORTAL_URL, PORTAL_NAME, PORTAL_API_FROM, PORTAL_KEY_HASH, PORTAL_CTRL_HASH, PORTAL_SKIP
 };

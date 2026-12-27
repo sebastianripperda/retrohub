@@ -36,11 +36,13 @@ for (const f of SAMPLE) fs.writeFileSync(path.join(IMPORT, f), fakeRom(f));
 const UPLOAD = path.join(HERE, 'Upload-Test.nes'); fs.writeFileSync(UPLOAD, Buffer.concat([Buffer.from('NES', 'binary'), crypto.randomBytes(40976)]));
 const COVER = path.join(SRC, 'web', 'assets', 'icons', 'icon-512.png');
 
-// Falsches GitHub: meldet 10.3.0
-const gh = http.createServer((q, s) => { s.writeHead(200, { 'Content-Type': 'application/json' }); s.end(JSON.stringify({ tag_name: 'v10.3.0', published_at: '2027-01-10T12:00:00Z', html_url: 'https://github.com/x/retrohub/releases/tag/v10.3.0', body: '## Neu\n- Testeintrag', assets: [] })); }).listen(0, '127.0.0.1');
+// Falsches GitHub: meldet 10.5.0
+const gh = http.createServer((q, s) => { s.writeHead(200, { 'Content-Type': 'application/json' }); s.end(JSON.stringify({ tag_name: 'v10.5.0', published_at: '2027-01-10T12:00:00Z', html_url: 'https://github.com/x/retrohub/releases/tag/v10.5.0', body: '## Neu\n- Testeintrag', assets: [] })); }).listen(0, '127.0.0.1');
 await new Promise((r) => gh.on('listening', r));
 const PORT = 33500 + Math.floor(Math.random() * 1000), PPORT = PORT + 1, APP = 'http://localhost:' + PPORT;
-const srv = spawn(process.execPath, [path.join(SRC, 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA, RETROHUB_PORT: String(PORT), RETROHUB_IMPORT: IMPORT, RETROHUB_UPDATE_API: 'http://127.0.0.1:' + gh.address().port }), stdio: ['ignore', 'pipe', 'pipe'] });
+// Steuer-Schlüssel (10.4) für die Familiensperre
+const CKEY = crypto.randomBytes(32).toString('base64url'); fs.mkdirSync(DATA, { recursive: true }); fs.writeFileSync(path.join(DATA, 'portal-control.key'), CKEY + '\n');
+const srv = spawn(process.execPath, [path.join(SRC, 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_PORTAL_CONTROL_KEYFILE: path.join(DATA, 'portal-control.key'), RETROHUB_DATA: DATA, RETROHUB_PORT: String(PORT), RETROHUB_IMPORT: IMPORT, RETROHUB_UPDATE_API: 'http://127.0.0.1:' + gh.address().port }), stdio: ['ignore', 'pipe', 'pipe'] });
 let srvLog = ''; srv.stdout.on('data', (d) => { srvLog += d; }); srv.stderr.on('data', (d) => { srvLog += d; });
 for (let i = 0; i < 50; i++) { await sleep(200); try { if ((await fetch('http://127.0.0.1:' + PORT + '/api/health')).ok) break; } catch (e) { /* startet */ } }
 // Vorschalt-Server wie nginx: liefert scr/web aus, reicht /api und /ws weiter
@@ -167,7 +169,7 @@ await step('Administration', async () => {
   // Registrierung, Updates, Sicherung, Speicherplatz, Protokoll, System
   check('Registrierungs-Einstellung sichtbar', ((await A.text('#ad-settings')) || '').length > 10, await A.text('#ad-settings'));
   await A.click('[data-action="update-check"]');
-  check('Update-Prüfung meldet 10.3.0', await A.waitFor('/10\\.3\\.0/.test(document.querySelector("#ad-update").innerText)', 6000), await A.text('#ad-update'));
+  check('Update-Prüfung meldet 10.5.0', await A.waitFor('/10\\.5\\.0/.test(document.querySelector("#ad-update").innerText)', 6000), await A.text('#ad-update'));
   check('Update-Punkt am Menü erscheint', await A.waitFor('document.querySelectorAll(".upd-dot").length >= 1', 4000));
   await A.click('[data-action="backup-create"]');
   check('Server-Sicherung angelegt und gelistet', await A.waitFor('/manuell/.test(document.querySelector("#ad-backups").innerText)', 5000), await A.text('#ad-backups'));
@@ -371,6 +373,21 @@ await step('Mehr Zeit erbitten', async () => {
   await viewCheck(A, 'anfragen');
   await K.click('[data-action="timeup-close"]');
   await api(A, 'PATCH', '/api/children/' + kid.id, { windowFrom: '', windowTo: '' });
+});
+await step('Schlafenszeit (Familiensperre)', async () => {
+  const nowMin = (() => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; }); return Number(o.hour) * 60 + Number(o.minute); })();
+  if (nowMin >= 1380) { check('Schlafenszeit (Oberfläche): nach 23:00 nicht prüfbar, API-Test deckt es ab', true); return; }
+  const until = String(Math.floor((nowMin + 30) / 60)).padStart(2, '0') + ':' + String((nowMin + 30) % 60).padStart(2, '0');
+  const r = await fetch('http://127.0.0.1:' + PORT + '/api/portal/lock', { method: 'PUT', headers: { Authorization: 'Bearer ' + CKEY, 'Content-Type': 'application/json', 'X-RetroHub': '1' }, body: JSON.stringify({ until, by: 'Testportal' }) });
+  check('Portal setzt die Familiensperre', r.status === 200, r.status);
+  await K.hash('spiele'); await K.hash('home');
+  check('Kind sieht „Schlafenszeit“ auf der Startseite', await K.waitFor('/Schlafenszeit – gesperrt bis ' + until + ' Uhr/.test(document.querySelector("#main").innerText)', 5000), (await K.text()).slice(0, 300));
+  await viewCheck(K, 'schlafenszeit');
+  await A.hash('spiele'); await A.hash('profil');
+  check('Eltern sehen die Sperre mit „Aufheben“', await A.waitFor('!!document.querySelector("[data-action=\\"family-unlock\\"]")', 5000), (await A.text()).slice(0, 300));
+  await A.click('[data-action="family-unlock"]');
+  check('Aufheben beendet die Sperre', await A.waitFor('!document.querySelector("[data-action=\\"family-unlock\\"]")', 5000), await A.toast());
+  check('Kind darf danach wieder', (await api(K, 'GET', '/api/me/playtime')).body.playtime.reason !== 'lock');
 });
 const T = await B.page('fernseher');
 await step('Profilwahl am Fernseher', async () => {

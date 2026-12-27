@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { VERSION, SETUP_FILE, SAVE_DIR, SESSION_DAYS, REMOTE_USER, PORTAL_URL, PORTAL_NAME, PORTAL_API_FROM, PORTAL_KEY_HASH, PORTAL_SKIP } = require('./config');
+const { VERSION, SETUP_FILE, SAVE_DIR, SESSION_DAYS, REMOTE_USER, PORTAL_URL, PORTAL_NAME, PORTAL_API_FROM, PORTAL_KEY_HASH, PORTAL_CTRL_HASH, PORTAL_SKIP } = require('./config');
 const { store, D, now, newId, sha256, clean, log, buckets, limited, hits, NAME_RE, COLORS, pub, findByName, audit } = require('./core');
 const { fail, route, clientIp } = require('./http');
 const { userSockets, leaveCouch } = require('./realtime');
@@ -82,14 +82,27 @@ function portalAccount(name, req) {
 /* Bei jeder API-Anfrage: Portal-Anmeldung übernehmen, wenn keine passende Sitzung besteht */
 function portalApiUser(req, pathname) {
   const m = /^Bearer\s+([A-Za-z0-9_-]{16,200})$/.exec(String(req.headers.authorization || ''));
-  if (!m || !PORTAL_KEY_HASH) return null;
-  if (req.method !== 'GET' || !(pathname === '/api/portal/summary' || pathname === '/api/portal/health' || /^\/api\/library\/\d+\/cover$/.test(pathname))) fail(403, 'Der Portal-Schlüssel gilt nur für die Übersicht');
+  if (!m || (!PORTAL_KEY_HASH && !PORTAL_CTRL_HASH)) return null;
+  const ctrlPath = (req.method === 'POST' && /^\/api\/portal\/time-requests\/[^/]+$/.test(pathname)) || ((req.method === 'PUT' || req.method === 'DELETE') && pathname === '/api/portal/lock');
+  const readPath = req.method === 'GET' && (pathname === '/api/portal/summary' || pathname === '/api/portal/health' || /^\/api\/library\/\d+\/cover$/.test(pathname));
+  if (!ctrlPath && !readPath) fail(403, 'Der Portal-Schlüssel gilt nur für die Übersicht');
   const ip = clientIp(req);
   if (hits('papi:' + ip) >= 10) fail(429, 'Zu viele Fehlversuche – bitte später erneut');
   const given = crypto.createHash('sha256').update(m[1]).digest();
-  if ((PORTAL_API_FROM && ip !== PORTAL_API_FROM) || !crypto.timingSafeEqual(given, PORTAL_KEY_HASH)) {
+  const isRead = !!PORTAL_KEY_HASH && crypto.timingSafeEqual(given, PORTAL_KEY_HASH), isCtrl = !!PORTAL_CTRL_HASH && crypto.timingSafeEqual(given, PORTAL_CTRL_HASH);
+  if ((PORTAL_API_FROM && ip !== PORTAL_API_FROM) || (!isRead && !isCtrl)) {
     limited('papi:' + ip, Infinity, 600e3); log('Portal-Schlüssel abgelehnt von', ip); fail(401, 'Portal-Schlüssel ungültig');
   }
+  // Steuer-Schlüssel (10.4): nur Anfragen beantworten (im Namen von X-Portal-User) und Familiensperre; Lese-Schlüssel nur lesen
+  if (ctrlPath) {
+    if (!isCtrl) fail(403, 'Dafür ist der Steuer-Schlüssel nötig');
+    req.portalCtrl = true;
+    if (pathname === '/api/portal/lock') return null;
+    const cu = findByName(req.headers['x-portal-user']);
+    if (!cu || cu.disabled) fail(404, 'Kein RetroHub-Konto für diesen Namen');
+    return cu;
+  }
+  if (!isRead) fail(403, 'Der Steuer-Schlüssel gilt nicht zum Lesen');
   if (pathname === '/api/portal/health') { req.portalKey = true; return null; } // Zustand (10.3): ohne Benutzernamen
   const u = findByName(req.headers['x-portal-user']);
   if (!u || u.disabled) fail(404, 'Kein RetroHub-Konto für diesen Namen');

@@ -1,4 +1,4 @@
-/* RetroHub 10.3.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
+/* RetroHub 10.4.0 – Oberfläche. Läuft im LAN ohne Internet. Daten und Echtzeit über den eigenen RetroHub-Server.
    Sicherheitsregeln: keine Inline-Handler, alle Fremdtexte über esc() bzw. textContent. */
 (function () {
   'use strict';
@@ -246,7 +246,7 @@
     }
     tvPick.pin = null;
     m.innerHTML = '<div class="tv-pick"><h1>Wer spielt?</h1>' + (tvPick.list.length ? '<ul class="tv-profiles">' + tvPick.list.map(function (y) {
-      var sub = y.role === 'child' ? (!y.allowed ? 'heute vorbei' : y.remainingMin !== null ? 'noch ' + y.remainingMin + ' Min.' : '') : '';
+      var sub = y.role === 'child' ? (!y.allowed ? (y.reason === 'lock' ? 'Schlafenszeit' : 'heute vorbei') : y.remainingMin !== null ? 'noch ' + y.remainingMin + ' Min.' : '') : '';
       return '<li><button type="button" class="tv-prof" data-tv-pick="' + esc(y.id) + '"><span class="tv-av" style="--c:' + esc(y.color || '#888') + '" aria-hidden="true">' + esc(y.display.charAt(0).toUpperCase()) + '</span><b>' + esc(y.display) + '</b><small>' + (y.needsPin ? '<span>PIN</span>' : '') + (sub ? '<span>' + esc(sub) + '</span>' : '') + '</small></button></li>';
     }).join('') + '</ul>' : '<p class="muted">Auf diesem Gerät ist noch kein Profil freigegeben.</p>') +
       '<p class="tv-pick-foot"><span class="muted">' + esc(tvPick.name) + '</span><button class="btn secondary small" type="button" data-action="tv-pw-login">Anderes Konto mit Passwort</button></p></div>';
@@ -373,8 +373,8 @@
   /* ---------- Spielzeit (Kinderprofile, 9.5) ---------- */
   function loadPlaytime() { return api('GET', '/api/me/playtime').then(function (r) { state.playtime = r.playtime; if (currentView === 'home') RENDER.home(); }, function () { return null; }); }
   function playtimeHTML() {
-    var p = state.playtime; if (!state.me || state.me.role !== 'child' || !p || (p.limitMin === null && !p.windowFrom)) return '';
-    var head = !p.allowed ? (p.reason === 'window' ? 'Spielen ist von ' + esc(p.windowFrom) + ' bis ' + esc(p.windowTo) + ' Uhr erlaubt' : 'Für heute ist die Spielzeit vorbei') : (p.remainingMin !== null ? 'Heute noch ' + p.remainingMin + (p.remainingMin === 1 ? ' Minute' : ' Minuten') : 'Spielzeit');
+    var p = state.playtime; if (!state.me || state.me.role !== 'child' || !p || (p.limitMin === null && !p.windowFrom && p.reason !== 'lock')) return '';
+    var head = !p.allowed ? (p.reason === 'lock' ? 'Schlafenszeit – gesperrt bis ' + esc(p.lockUntil) + ' Uhr' : p.reason === 'window' ? 'Spielen ist von ' + esc(p.windowFrom) + ' bis ' + esc(p.windowTo) + ' Uhr erlaubt' : 'Für heute ist die Spielzeit vorbei') : (p.remainingMin !== null ? 'Heute noch ' + p.remainingMin + (p.remainingMin === 1 ? ' Minute' : ' Minuten') : 'Spielzeit');
     var pct = p.limitMin ? Math.min(100, Math.round(p.usedMin * 100 / p.limitMin)) : 0;
     return '<section class="section panel playtime" aria-labelledby="pt-title"><div class="section-head"><h2 id="pt-title">' + head + '</h2><span class="tag ' + (p.allowed ? 'ok' : 'warn') + '">Spielzeit</span></div>' +
       (p.limitMin ? '<div class="timebar" role="progressbar" aria-valuemin="0" aria-valuemax="' + p.limitMin + '" aria-valuenow="' + Math.min(p.usedMin, p.limitMin) + '" aria-label="' + p.usedMin + ' von ' + p.limitMin + ' Minuten gespielt"><span style="width:' + pct + '%"></span></div>' : '') +
@@ -410,13 +410,13 @@
       first = null;
     } else {
       timeupPick = false;
-      h = p.reason === 'window' ? 'Jetzt ist keine Spielzeit' : 'Für heute ist Schluss';
-      body = '<p>' + (p.reason === 'window' ? 'Spielen ist von ' + esc(p.windowFrom || '') + ' bis ' + esc(p.windowTo || '') + ' Uhr erlaubt.' : 'Dein Spiel ist gespeichert. Beim nächsten Mal geht es genau dort weiter.') + '</p>' +
+      h = p.reason === 'lock' ? 'Schlafenszeit' : p.reason === 'window' ? 'Jetzt ist keine Spielzeit' : 'Für heute ist Schluss';
+      body = '<p>' + (p.reason === 'lock' ? 'RetroHub ist bis ' + esc(p.lockUntil || '') + ' Uhr gesperrt. Dein Spiel ist gespeichert.' : p.reason === 'window' ? 'Spielen ist von ' + esc(p.windowFrom || '') + ' bis ' + esc(p.windowTo || '') + ' Uhr erlaubt.' : 'Dein Spiel ist gespeichert. Beim nächsten Mal geht es genau dort weiter.') + '</p>' +
         (rq && recent && rq.status === 'denied' ? '<p class="timeup-answer"><span translate="no">' + esc(rq.by) + '</span> <span>hat nein gesagt. Heute nicht mehr.</span></p>' : '') +
         (rq && recent && rq.status === 'expired' ? '<p class="timeup-answer">Keine Antwort bekommen.</p>' : '');
       act = (p.canRequest ? '<button class="btn" type="button" data-action="timeup-ask">' + (p.reason === 'window' ? 'Ausnahme erbitten' : 'Mehr Zeit erbitten') + '</button>' : '') + home;
       if (p.canRequest) { first = 'timeup-ask'; body += '<p class="muted small">' + (p.requestsLeft === 1 ? 'Heute ist noch 1 Anfrage möglich.' : 'Heute sind noch ' + p.requestsLeft + ' Anfragen möglich.') + '</p>'; }
-      act += '</div><details class="timeup-pw"><summary>Eltern sind da? Mit Eltern-Passwort verlängern</summary>' +
+      if (p.reason !== 'lock') act += '</div><details class="timeup-pw"><summary>Eltern sind da? Mit Eltern-Passwort verlängern</summary>' +
         '<form id="timeup-form" class="stack" novalidate><label class="field" for="timeup-pw">Eltern-Passwort für 15 Minuten mehr<input id="timeup-pw" type="password" autocomplete="off"></label><p class="status-line" id="timeup-msg" role="alert"></p>' +
         '<div class="row"><button class="btn secondary" type="submit">+15 Minuten</button></div></form></details><div>';
     }
@@ -780,6 +780,7 @@
     api('GET', '/api/children').then(function (r) {
       var box = $('#kids'); if (!box) return;
       box.innerHTML = r.children.length ? '<ul class="list">' + r.children.map(function (c) { return '<li class="person">' + avatar(c, true) + '<span class="grow"><b>' + esc(c.display) + '</b> <span class="muted">@' + esc(c.name) + '</span></span><label class="field kid-rating" for="kid-r-' + esc(c.id) + '"><span class="sr-only">Altersfreigabe für ' + esc(c.display) + '</span><select id="kid-r-' + esc(c.id) + '" data-kid-rating="' + esc(c.id) + '">' + [0, 6, 12, 16].map(function (r) { return '<option value="' + r + '"' + (c.maxRating === r ? ' selected' : '') + '>Spiele ab ' + r + '</option>'; }).join('') + '</select></label><span class="row kid-time">' + kidTimeHTML(c) + '</span><span class="row"><button class="btn small secondary" type="button" data-hist="' + esc(c.id) + '" data-hist-days="w" aria-expanded="false" aria-controls="hist-' + esc(c.id) + '">Verlauf</button><button class="btn small secondary" type="button" data-kid-pw="' + esc(c.id) + '">PIN neu setzen</button><button class="btn small secondary" type="button" data-kid-del="' + esc(c.id) + '" aria-label="' + esc(c.display) + ' löschen">Löschen</button></span><div class="kid-hist" id="hist-' + esc(c.id) + '" data-who="' + esc(c.display) + '" hidden></div></li>'; }).join('') + '</ul>' : '<p class="muted">Noch keine Kinderprofile.</p>';
+      if (r.lock) box.insertAdjacentHTML('afterbegin', '<p class="kid-lock row"><span class="grow">🌙 <span>Schlafenszeit: Kinderprofile sind bis ' + esc(r.lock.until) + ' Uhr gesperrt</span> <span class="muted">(<span translate="no">' + esc(r.lock.by || '') + '</span>)</span></span><button class="btn small secondary" type="button" data-action="family-unlock">Aufheben</button></p>');
     }, errToast);
   }
   RENDER.einstellungen = function () {
@@ -1578,6 +1579,7 @@
       }, errToast); return;
     }
     if (d.action === 'timeup-ask') { timeupPick = true; showTimeUp(); return; }
+    if (d.action === 'family-unlock') { api('DELETE', '/api/family-lock', {}).then(function () { toast('Sperre aufgehoben'); loadKids(); }, errToast); return; }
     if (d.action === 'timeup-open') { timeupPick = false; showTimeUp(); return; }
     if (d.action === 'timeup-back') { timeupPick = false; showTimeUp(); return; }
     if (d.timeupAsk) { api('POST', '/api/me/playtime/request', { minutes: Number(d.timeupAsk) }).then(function (r) { timeupPick = false; state.playtime = r.playtime; showTimeUp(); }, function (e) { errToast(e); loadPlaytime().then(refreshTimeUp); }); return; }

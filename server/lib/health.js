@@ -9,7 +9,7 @@ const { VERSION, DATA, SAVE_DIR } = require('./config');
 const { store, D, now } = require('./core');
 const { fail, route } = require('./http');
 const { installedCores } = require('./games');
-const { timeReqs, reqView, sweepReqs } = require('./playtime');
+const { timeReqs, reqView, sweepReqs, kidsState, lockView } = require('./playtime');
 const { backupState } = require('./admin');
 
 const STATE = process.env.RETROHUB_UPDATE_STATE || '/var/lib/retrohub-update';
@@ -61,7 +61,7 @@ route('GET', '/api/portal/health', { auth: false }, (req) => {
   if (!req.portalKey) fail(401, 'Portal-Schlüssel fehlt');
   sweepReqs();
   const requests = Object.values(timeReqs()).filter((r) => r.status === 'open' && D().users[r.child]).map((r) => Object.assign(reqView(r), { play: '/#anfragen' }));
-  return Object.assign(summary(), { requests });
+  return Object.assign(summary(), { requests, kids: kidsState(), lock: lockView() });
 });
 
 module.exports = { summary };

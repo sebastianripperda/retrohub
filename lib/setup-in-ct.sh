@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# RetroHub 10.3.0 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
+# RetroHub 10.4.0 – Einrichtung IM Container. Wird von install.sh per "pct exec" aufgerufen.
 # Aufruf: setup-in-ct.sh <staging-verzeichnis>
 # Umgebungsvariablen: RH_VERSION, RH_TLS (0|1), RH_HOSTNAME, RH_ADDR, RH_FORCE_APT (0|1), RH_UNATTENDED (0|1),
 #                     RH_APT_PROXY, RH_GAMES (0|1), RH_GAMES_MIRROR,
 #                     RH_TRUSTED_PROXY (IP | off | keep), RH_PORTAL_URL (URL | off | keep),
 #                     RH_PORTAL_NAME (Text | off | keep), RH_PORTAL_SKIP (Namen | off | keep)
-#                     RH_PORTAL_API_KEY (new | off | keep), RH_PORTAL_API_FROM (IP | off | keep)
+#                     RH_PORTAL_API_KEY (new | off | keep), RH_PORTAL_API_FROM (IP | off | keep), RH_PORTAL_CONTROL_KEY (new | off | keep)
 set -Eeuo pipefail
 STAGE=${1:?Staging-Verzeichnis fehlt}
 RH_VERSION=${RH_VERSION:-unbekannt}; RH_TLS=${RH_TLS:-1}; RH_HOSTNAME=${RH_HOSTNAME:-$(hostname)}
@@ -13,7 +13,7 @@ RH_ADDR=${RH_ADDR:-}; RH_FORCE_APT=${RH_FORCE_APT:-0}; RH_UNATTENDED=${RH_UNATTE
 RH_GAMES=${RH_GAMES:-1}; RH_GAMES_MIRROR=${RH_GAMES_MIRROR:-}; RH_EMULATORS=${RH_EMULATORS:-all}
 RH_TRUSTED_PROXY=${RH_TRUSTED_PROXY:-keep}; RH_PORTAL_URL=${RH_PORTAL_URL:-keep}
 RH_PORTAL_NAME=${RH_PORTAL_NAME:-keep}; RH_PORTAL_SKIP=${RH_PORTAL_SKIP:-keep}
-RH_PORTAL_API_KEY=${RH_PORTAL_API_KEY:-keep}; RH_PORTAL_API_FROM=${RH_PORTAL_API_FROM:-keep}
+RH_PORTAL_API_KEY=${RH_PORTAL_API_KEY:-keep}; RH_PORTAL_API_FROM=${RH_PORTAL_API_FROM:-keep}; RH_PORTAL_CONTROL_KEY=${RH_PORTAL_CONTROL_KEY:-keep}
 WEBROOT=/var/www/retrohub; TLSDIR=/etc/retrohub/tls; OPT=/opt/retrohub; DATA=/var/lib/retrohub; SVC_USER=retrohub
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8 LANG=C.UTF-8
 log() { printf '[container] %s\n' "$*"; }
@@ -188,6 +188,17 @@ case "${RH_PORTAL_API_KEY}" in
   *) fail "PORTAL_API_KEY: new, off oder keep" 12 ;;
 esac
 if [[ -s "${PORTAL_KEYFILE}" ]]; then log "Portal-Schlüssel aktiv${PORTAL_API_FROM:+ (nur von ${PORTAL_API_FROM})}"; fi
+# Steuer-Schlüssel (10.4): Zeit-Anfragen beantworten und Familiensperre; gleiche Regeln wie beim Lese-Schlüssel, wird nie ausgegeben
+CTRL_KEYFILE=/etc/retrohub/portal-control.key
+case "${RH_PORTAL_CONTROL_KEY}" in
+  keep) ;;
+  off) rm -f "${CTRL_KEYFILE}"; log "Steuer-Schlüssel entfernt" ;;
+  new) CTRL_KEY_NEW=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+       ( umask 027; printf '%s\n' "${CTRL_KEY_NEW}" > "${CTRL_KEYFILE}" ); CTRL_KEY_NEW=""; chown root:"${SVC_USER}" "${CTRL_KEYFILE}"; chmod 0640 "${CTRL_KEYFILE}"
+       log "Steuer-Schlüssel neu erzeugt (steht in ${CTRL_KEYFILE})" ;;
+  *) fail "PORTAL_CONTROL_KEY: new, off oder keep" 12 ;;
+esac
+if [[ -s "${CTRL_KEYFILE}" ]]; then log "Steuer-Schlüssel aktiv${PORTAL_API_FROM:+ (nur von ${PORTAL_API_FROM})}"; fi
 DROPIN=/etc/systemd/system/retrohub.service.d/proxy.conf
 if [[ -n "${TRUSTED_PROXY}" ]]; then
   install -d /etc/systemd/system/retrohub.service.d

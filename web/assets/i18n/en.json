@@ -1215,5 +1215,11 @@
  "Letztes Update: {0}": "Last update: {0}",
  "Hintergrund-Takt hängt seit {0} Minuten": "Background timer stuck for {0} minutes",
  "Portal-Schlüssel fehlt": "Portal key missing",
- "Anfrage ansehen": "View request"
+ "Anfrage ansehen": "View request",
+ "Schlafenszeit – gesperrt bis {0} Uhr": "Bedtime – locked until {0}",
+ "Schlafenszeit": "Bedtime",
+ "RetroHub ist bis {0} Uhr gesperrt. Dein Spiel ist gespeichert.": "RetroHub is locked until {0}. Your game has been saved.",
+ "Schlafenszeit: Kinderprofile sind bis {0} Uhr gesperrt": "Bedtime: child profiles are locked until {0}",
+ "Aufheben": "Lift",
+ "Sperre aufgehoben": "Lock lifted"
 }

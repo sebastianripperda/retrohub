@@ -68,7 +68,8 @@ async function portalTests() {
   const cookieOf = (r, name) => { const c = r.setCookies.find((x) => x.startsWith(name + '=')); return c ? c.split(';')[0] : null; };
   const RU = (n, more) => Object.assign({ 'Remote-User': n }, more || {});
   const PKEY = crypto.randomBytes(32).toString('base64url'); fs.writeFileSync(path.join(DATA2, 'portal-api.key'), PKEY + '\n');
-  const srv2 = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA2, RETROHUB_PORT: String(PORT2), RETROHUB_REMOTE_USER: '1', RETROHUB_PORTAL_API_KEYFILE: path.join(DATA2, 'portal-api.key'), RETROHUB_PORTAL_URL: 'https://portal.example.test', RETROHUB_PORTAL_NAME: 'Testportal', RETROHUB_REMOTE_SKIP: 'dienst, backup' }), stdio: ['ignore', 'pipe', 'pipe'] });
+  const CKEY = crypto.randomBytes(32).toString('base64url'); fs.writeFileSync(path.join(DATA2, 'portal-control.key'), CKEY + '\n');
+  const srv2 = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'server.js')], { env: Object.assign({}, process.env, { RETROHUB_DATA: DATA2, RETROHUB_PORT: String(PORT2), RETROHUB_REMOTE_USER: '1', RETROHUB_PORTAL_API_KEYFILE: path.join(DATA2, 'portal-api.key'), RETROHUB_PORTAL_CONTROL_KEYFILE: path.join(DATA2, 'portal-control.key'), RETROHUB_PORTAL_URL: 'https://portal.example.test', RETROHUB_PORTAL_NAME: 'Testportal', RETROHUB_REMOTE_SKIP: 'dienst, backup' }), stdio: ['ignore', 'pipe', 'pipe'] });
   let log2 = ''; srv2.stdout.on('data', (d) => { log2 += d; }); srv2.stderr.on('data', (d) => { log2 += d; });
   try {
     for (let i = 0; i < 50; i++) { try { if ((await call('GET', '/api/health')).status === 200) break; } catch (e) { /* noch nicht da */ } await sleep(100); }
@@ -165,6 +166,63 @@ async function portalTests() {
         r = await call('GET', '/api/portal/health', null, null, HK()); const q = (r.body.requests || [])[0];
         check('Portal-Zustand nennt offene Anfrage mit Elternteil', q && q.childDisplay === 'Kai' && q.minutes === 30 && q.parentName && q.play === '/#anfragen', JSON.stringify(q));
       } }
+    // Eltern-Funktionen für das Portal (10.4): Kinder in der Übersicht, Steuer-Schlüssel, Familiensperre
+    { const CK = (u, k) => Object.assign({ Authorization: 'Bearer ' + (k || CKEY) }, u ? { 'X-Portal-User': u } : {});
+      const nowMin = (() => { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).forEach((x) => { o[x.type] = x.value; }); return Number(o.hour) * 60 + Number(o.minute); })();
+      const fmt = (m) => { m = ((m % 1440) + 1440) % 1440; return String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+      const annaS = cookieOf(await call('POST', '/api/login', { name: 'anna', password: 'neuesgeheim1' }), 'rh_session');
+      r = await call('POST', '/api/children', { name: 'lena', password: '1234', display: 'Lena' }, [annaS]); const lena = r.body.child;
+      await call('PATCH', '/api/children/' + lena.id, { limitMin: 30 }, [annaS]);
+      r = await call('GET', '/api/portal/summary', null, null, PK('anna')); const ch = r.body.children || [];
+      check('Portal 10.4: Elternteil sieht nur eigene Kinder', r.status === 200 && ch.length === 1 && ch[0].display === 'Lena' && ch[0].usedMin === 0 && ch[0].limitMin === 30 && ch[0].allowed === true && ch[0].playing === null && ch[0].week && ch[0].week.asked === 0, JSON.stringify(ch));
+      r = await call('GET', '/api/portal/summary', null, null, PK('admin')); check('Portal 10.4: Admin sieht alle Kinder', (r.body.children || []).some((c) => c.display === 'Lena'));
+      r = await call('GET', '/api/portal/summary', null, null, PK('lena')); check('Portal 10.4: Kind bekommt keine Kinderliste', r.status === 200 && r.body.children === null && r.body.lock === null);
+      r = await call('GET', '/api/portal/health', null, null, { Authorization: 'Bearer ' + PKEY }); const hk = (r.body.kids || []).find((k) => k.name === 'lena');
+      check('Portal 10.4: Zustand nennt Kinder und Sperre', hk && hk.display === 'Lena' && hk.playing === false && hk.allowed === true && r.body.lock === null, JSON.stringify(r.body.kids));
+      // Steuer-Schlüssel: nur seine Routen, Lese-Schlüssel darf nicht steuern
+      r = await call('GET', '/api/portal/summary', null, null, CK('anna')); check('Steuer-Schlüssel gilt nicht zum Lesen', r.status === 403);
+      r = await call('PUT', '/api/portal/lock', { until: fmt(nowMin + 60) }, null, { Authorization: 'Bearer ' + PKEY }); check('Lese-Schlüssel darf nicht sperren', r.status === 403);
+      r = await call('PUT', '/api/portal/lock', { until: fmt(nowMin + 60) }, null, CK(null, 'q'.repeat(43))); check('Steuer-Schlüssel: falscher Schlüssel abgelehnt', r.status === 401);
+      r = await call('PUT', '/api/portal/lock', { until: fmt(nowMin + 60) }, [annaS]); check('Sperre nicht mit Sitzung setzbar', r.status === 403);
+      r = await call('POST', '/api/portal/time-requests/r_x', { decision: 'deny' }, null, CK('carla')); check('Steuer-Schlüssel: unbekannter Name ergibt 404', r.status === 404);
+      // Entscheiden über das Portal (braucht eine offene Anfrage: Zeitfenster später heute, Ausnahme bis 22:00)
+      if (nowMin < 1300) {
+        await call('PATCH', '/api/children/' + lena.id, { windowFrom: fmt(nowMin + 60), windowTo: fmt(nowMin + 120), exceptionUntil: '22:00' }, [annaS]);
+        const lc = cookieOf(await call('POST', '/api/login', { name: 'lena', password: '1234' }), 'rh_session');
+        r = await call('POST', '/api/me/playtime/request', { minutes: 15 }, [lc]); const rid = r.body.request && r.body.request.id;
+        check('Portal 10.4: Kind stellt Anfrage', r.status === 200 && !!rid);
+        await call('GET', '/api/session', null, null, RU('carla'));
+        r = await call('POST', '/api/portal/time-requests/' + rid, { decision: 'approve', minutes: 15 }, null, Object.assign({ Authorization: 'Bearer ' + PKEY, 'X-Portal-User': 'anna' })); check('Lese-Schlüssel darf nicht entscheiden', r.status === 403);
+        r = await call('POST', '/api/portal/time-requests/' + rid, { decision: 'approve', minutes: 15 }, null, CK('carla')); check('Portal: fremdes Elternteil darf nicht entscheiden', r.status === 404);
+        r = await call('POST', '/api/portal/time-requests/' + rid, { decision: 'approve', minutes: 15 }, null, CK('anna'));
+        check('Portal: Elternteil erlaubt über den Steuer-Schlüssel', r.status === 200 && r.body.request.status === 'approved' && r.body.request.grantedMin === 15 && r.body.playtime.allowed === true, JSON.stringify(r.body));
+        r = await call('POST', '/api/portal/time-requests/' + rid, { decision: 'deny' }, null, CK('admin')); check('Portal: zweite Entscheidung ergibt 409', r.status === 409 && /Schon erledigt/.test(r.body.error));
+        r = await call('GET', '/api/me/playtime', null, [lc]); check('Portal: Kind darf danach spielen', r.body.playtime.allowed === true);
+        r = await call('GET', '/api/portal/summary', null, null, PK('anna')); const w = ((r.body.children || [])[0] || {}).week || {};
+        check('Portal 10.4: Woche zählt Anfragen', w.asked === 1 && w.approved === 1, JSON.stringify(w));
+        r = await call('GET', '/api/admin/audit', null, [adminPw]); check('Portal: Entscheidung protokolliert „über Testportal“', JSON.stringify(r.body).includes('lena +15 Min. (über Testportal)'));
+        // Familiensperre
+        r = await call('PUT', '/api/portal/lock', { until: fmt(nowMin + 90), by: 'ben' }, null, CK());
+        check('Sperre: Portal setzt Familiensperre', r.status === 200 && r.body.lock && r.body.lock.until === fmt(nowMin + 90) && r.body.lock.by === 'ben', JSON.stringify(r.body));
+        r = await call('GET', '/api/me/playtime', null, [lc]); const pt = r.body.playtime;
+        check('Sperre: Kind gesperrt mit Uhrzeit', pt.allowed === false && pt.reason === 'lock' && pt.lockUntil === fmt(nowMin + 90) && pt.canRequest === false, JSON.stringify(pt));
+        r = await call('POST', '/api/me/playtime/request', { minutes: 15 }, [lc]); check('Sperre: keine Anfrage möglich', r.status === 409);
+        r = await call('GET', '/api/me/playtime', null, [annaS]); check('Sperre: Erwachsene spielen weiter', r.body.playtime.allowed === true);
+        r = await call('GET', '/api/portal/health', null, null, { Authorization: 'Bearer ' + PKEY });
+        check('Sperre: Zustand nennt Sperre und Grund', r.body.lock && r.body.lock.until === fmt(nowMin + 90) && (r.body.kids || []).find((k) => k.name === 'lena').reason === 'lock');
+        r = await call('GET', '/api/family-lock', null, [annaS]); check('Sperre: Eltern sehen sie', r.status === 200 && r.body.lock && r.body.lock.by === 'ben');
+        r = await call('DELETE', '/api/family-lock', {}, [lc]); check('Sperre: Kind kann nicht aufheben', r.status === 403);
+        r = await call('DELETE', '/api/family-lock', {}, [annaS]); check('Sperre: Elternteil hebt auf', r.status === 200 && r.body.removed === true);
+        r = await call('GET', '/api/me/playtime', null, [lc]); check('Sperre: danach wieder frei', r.body.playtime.reason !== 'lock' && r.body.playtime.lockUntil === null);
+        r = await call('PUT', '/api/portal/lock', { until: fmt(nowMin + 17 * 60) }, null, CK()); check('Sperre: höchstens 16 Stunden', r.status === 400);
+        r = await call('PUT', '/api/portal/lock', { until: '25:99' }, null, CK()); check('Sperre: unsinnige Uhrzeit abgelehnt', r.status === 400);
+        await call('PUT', '/api/portal/lock', { until: fmt(nowMin + 30) }, null, CK());
+        r = await call('DELETE', '/api/portal/lock', { by: 'ben' }, null, CK()); check('Sperre: Portal hebt auf', r.status === 200 && r.body.removed === true);
+        r = await call('GET', '/api/admin/audit', null, [adminPw]); const al = JSON.stringify(r.body);
+        check('Sperre: Setzen und Aufheben protokolliert', al.includes('familiensperre') && al.includes('familiensperre-aufgehoben'));
+      }
+      r = await call('GET', '/api/admin/audit', null, [adminPw]); check('Steuer-Schlüssel steht nicht im Protokoll', !JSON.stringify(r.body).includes(CKEY) && !log2.includes(CKEY));
+    }
     r = await call('GET', '/api/admin/audit', null, [adminPw]); check('Portal-Schlüssel steht nicht im Protokoll', !JSON.stringify(r.body).includes(PKEY) && !log2.includes(PKEY));
   } catch (e) { check('Portal: unerwarteter Fehler', false, e.stack); console.log(log2.slice(-2000)); }
   finally { try { srv2.kill('SIGTERM'); } catch (e) { /* schon beendet */ } }

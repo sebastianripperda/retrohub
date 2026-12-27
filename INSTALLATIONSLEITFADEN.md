@@ -105,7 +105,7 @@ Der Installer legt den Container an, installiert nginx und Node.js, lädt die Em
 Am Ende erscheint eine Zusammenfassung, zum Beispiel:
 
 ```
-RetroHub 10.3.0 ist installiert.
+RetroHub 10.4.0 ist installiert.
 
   Container   120 (retrohub), unprivilegiert, Autostart an
   Aufrufen    http://192.168.1.50/
@@ -296,6 +296,7 @@ Optionen werden als Umgebungsvariablen vor den Befehl geschrieben, z. B. `VMID=1
 | `PORTAL_NAME` | Name des Portals in der Oberfläche | bisherige Einstellung, neu: „Anmelde-Portal“ |
 | `PORTAL_API_KEY` | `new` erzeugt einen Lese-Schlüssel für eine Portal-Kachel, `off` entfernt ihn | bisheriger Schlüssel, neu: keiner |
 | `PORTAL_API_FROM` | IP, von der allein der Portal-Schlüssel gilt | bisherige Einstellung, neu: jede |
+| `PORTAL_CONTROL_KEY` | `new` erzeugt einen Steuer-Schlüssel (Zeit-Anfragen beantworten, Familiensperre), `off` entfernt ihn | bisheriger Schlüssel, neu: keiner |
 | `PORTAL_SKIP_USERS` | Portal-Konten ohne automatische Anmeldung, mit Komma getrennt | bisherige Einstellung, neu: leer |
 | `GAMES` | Emulatoren bei der Installation laden (0/1) | `1` |
 | `EMULATORS` | `all` oder Auswahl, z. B. `core-fceumm,core-snes9x,core-mgba` | `all` |
@@ -335,7 +336,19 @@ pct exec 120 -- cat /etc/retrohub/portal-api.key   # Schlüssel einmal ablesen u
 - Der Portal-Server fragt mit `Authorization: Bearer <Schlüssel>` und `X-Portal-User: <Benutzername>` an; RetroHub antwortet mit den Daten dieses Kontos (unbekannter Name: 404).
 - `PORTAL_API_FROM` lässt den Schlüssel nur von dieser IP gelten (empfohlen). Der Schlüssel liegt nur in `/etc/retrohub/portal-api.key` (0640), nie im Protokoll.
 - Neuer Schlüssel: `PORTAL_API_KEY=new`, entfernen: `PORTAL_API_KEY=off`. Ohne Schlüssel läuft RetroHub wie bisher – ein Portal ist nicht nötig.
-- **Zustand für das Portal (ab 10.3):** Mit demselben Schlüssel liefert `GET /api/portal/health` (ohne `X-Portal-User`) den Zustand wie unter *Administration → Zustand* (`status`: `ok`, `warn` oder `err`, dazu die einzelnen Prüfungen) und die offenen Zeit-Anfragen der Kinder (`requests`, mit Benutzername des Elternteils). So kann das Portal Störungen melden – auch wenn nur der RetroHub-Server ausgefallen ist und nginx die Startseite weiter ausliefert – und das richtige Elternteil benachrichtigen. Entschieden wird in RetroHub selbst.
+- **Zustand für das Portal (ab 10.3):** Mit demselben Schlüssel liefert `GET /api/portal/health` (ohne `X-Portal-User`) den Zustand wie unter *Administration → Zustand* (`status`: `ok`, `warn` oder `err`, dazu die einzelnen Prüfungen) und die offenen Zeit-Anfragen der Kinder (`requests`, mit Benutzername des Elternteils). So kann das Portal Störungen melden – auch wenn nur der RetroHub-Server ausgefallen ist und nginx die Startseite weiter ausliefert – und das richtige Elternteil benachrichtigen. Entschieden wird in RetroHub selbst – oder über den Steuer-Schlüssel (siehe unten).
+- **Eltern-Funktionen im Portal (ab 10.4):** Fragt ein Erwachsener die Übersicht ab, enthält sie `children` (Spielzeit heute und diese Woche je Kind; Eltern nur die eigenen, Admins alle). `GET /api/portal/health` nennt zusätzlich `kids` (spielt, darf spielen, Grund) und `lock` (Familiensperre).
+
+**Steuer-Schlüssel (optional, ab 10.4):** Ein zweiter, getrennter Schlüssel erlaubt dem Portal genau zwei Dinge – Zeit-Anfragen beantworten und die Familiensperre. Der Lese-Schlüssel bleibt damit nur lesend.
+
+```bash
+VMID=120 PORTAL_CONTROL_KEY=new ./install.sh --update
+pct exec 120 -- cat /etc/retrohub/portal-control.key   # einmal ablesen und im Portal als Steuer-Schlüssel eintragen
+```
+
+- `POST /api/portal/time-requests/<id>` mit `X-Portal-User: <Benutzername>` und `{"decision":"approve","minutes":15}` bzw. `{"decision":"deny"}`: RetroHub prüft wie in der Oberfläche, ob die Person Elternteil des Kindes oder Admin ist; im Protokoll steht „über <Portal-Name>“.
+- `PUT /api/portal/lock` mit `{"until":"07:00","by":"<Name>"}` sperrt alle Kinderprofile bis zu dieser Uhrzeit (heute oder morgen, höchstens 16 Stunden); `DELETE /api/portal/lock` hebt auf. Eltern können die Sperre auch unter *Profil → Kinderprofile* aufheben.
+- Anfragen, die etwas ändern, brauchen zusätzlich den Kopf `X-RetroHub: 1`. Es gilt dieselbe IP-Bindung `PORTAL_API_FROM` wie beim Lese-Schlüssel. Ohne Datei sind die Routen aus.
 
 ---
 

@@ -29,7 +29,7 @@ function profileList(d) {
 function profileView(d, x) {
   const child = x.role === 'child', pt = child ? playStatus(x) : null;
   return { id: x.id, display: x.display, color: x.color, role: x.role, needsPin: !child || (d.pinFor || []).includes(x.id),
-    remainingMin: pt ? pt.remainingMin : null, allowed: pt ? pt.allowed : true };
+    remainingMin: pt ? pt.remainingMin : null, allowed: pt ? pt.allowed : true, reason: pt ? pt.reason : null };
 }
 function deviceView(d, req) {
   return { id: d.id, name: d.name, owner: (D().users[d.owner] || {}).display || null, current: deviceOf(req) === d, createdAt: d.createdAt, lastSeen: d.lastSeen || null,

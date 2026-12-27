@@ -1,5 +1,12 @@
 # Änderungsprotokoll
 
+## 10.4.0
+
+### Neu
+- **Steuer-Schlüssel für ein Heimnetz-Portal (optional):** Neben dem Lese-Schlüssel gibt es einen zweiten, getrennten Schlüssel (`PORTAL_CONTROL_KEY=new ./install.sh --update`, Datei `/etc/retrohub/portal-control.key`). Er erlaubt genau zwei Dinge: Zeit-Anfragen im Namen eines Elternteils beantworten (`POST /api/portal/time-requests/:id`, RetroHub prüft die Berechtigung wie in der Oberfläche) und die Familiensperre setzen oder aufheben. Ohne die Datei bleibt alles wie bisher.
+- **Familiensperre („Schlafenszeit“):** Das Portal kann alle Kinderprofile bis zu einer Uhrzeit sperren (höchstens 16 Stunden), z. B. aus einer abendlichen Szene. Kinder sehen „Schlafenszeit – gesperrt bis 07:00 Uhr“, ein laufendes Spiel wird wie bei „Zeit vorbei“ gespeichert und beendet, Zeit-Anfragen sind währenddessen nicht möglich. Erwachsene spielen weiter. Eltern heben die Sperre unter *Profil → Kinderprofile* auf.
+- **Mehr für die Portal-Kachel:** Die Portal-Übersicht nennt Eltern die Spielzeit ihrer Kinder von heute (gespielt, Grenze, Rest, wer gerade was spielt) und die Woche (Summe, Lieblingsspiel, Anfragen); Admins sehen alle Kinder. Der Portal-Zustand nennt je Kind, ob es spielt oder gesperrt ist, und die Familiensperre.
+
 ## 10.3.0
 
 ### Neu

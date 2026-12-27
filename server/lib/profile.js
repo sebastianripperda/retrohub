@@ -5,7 +5,7 @@ const { store, D, now, newId, clean, RATINGS, COLORS, pub, audit } = require('./
 const { fail, route } = require('./http');
 const { hashPw, verifyPw, killSessions, validName, validPw, deleteUser } = require('./auth');
 const { sendTo } = require('./realtime');
-const { LIMITS, REQ_PER_DAY, EXC_UNTIL, hm, playStatus, history, week, weekOffset, addBonus } = require('./playtime');
+const { LIMITS, REQ_PER_DAY, EXC_UNTIL, hm, lockView, playStatus, history, week, weekOffset, addBonus } = require('./playtime');
 
 route('PATCH', '/api/me', {}, async (req, u, b) => {
   if (b.display !== undefined) { const d = clean(b.display, 24); if (!d) fail(400, 'Anzeigename fehlt'); u.display = d; }
@@ -44,7 +44,7 @@ route('POST', '/api/me/progress', {}, (req, u, b) => {
 });
 
 /* Kinderprofile */
-route('GET', '/api/children', {}, (req, u) => ({ children: Object.values(D().users).filter((c) => c.role === 'child' && (c.parentId === u.id || u.role === 'admin')).map((c) => Object.assign(pub(c), { playtime: playStatus(c) })) }));
+route('GET', '/api/children', {}, (req, u) => ({ children: Object.values(D().users).filter((c) => c.role === 'child' && (c.parentId === u.id || u.role === 'admin')).map((c) => Object.assign(pub(c), { playtime: playStatus(c) })), lock: u.role === 'child' ? null : lockView() }));
 route('POST', '/api/children', { role: 'adult' }, async (req, u, b) => {
   const name = validName(b.name); const pw = validPw(b.password, 4);
   const c = { id: newId('u'), name, display: clean(b.display, 24) || name, role: 'child', parentId: u.id, maxRating: RATINGS.includes(Number(b.maxRating)) ? Number(b.maxRating) : 6, pwHash: await hashPw(pw), color: COLORS[crypto.randomInt(COLORS.length)], createdAt: new Date().toISOString(), disabled: false };

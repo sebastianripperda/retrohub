@@ -1,6 +1,6 @@
 'use strict';
 // Spielzeit-Grenze für Kinderprofile (9.5) und Übersicht für eine Portal-Kachel
-const { VERSION } = require('./config');
+const { VERSION, PORTAL_NAME } = require('./config');
 const { store, D, now, newId, clean, limited, audit, pub, displayOf } = require('./core');
 const { fail, route } = require('./http');
 const { verifyPw } = require('./auth');
@@ -69,6 +69,29 @@ function week(u, offset) {
   };
 }
 const weekOffset = (url) => { const n = Number(url.searchParams.get('offset') || 0); return Number.isInteger(n) && n >= 0 && n <= 7 ? n : fail(400, 'Woche ungültig (0 bis 7)'); };
+/* Familiensperre (10.4): das Portal sperrt alle Kinderkonten bis zu einer Uhrzeit (höchstens 16 h). D().familyLock = { until, by, at } */
+const LOCK_MAX_MIN = 16 * 60;
+function hmOf(ts) { const o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ts)).forEach((x) => { o[x.type] = x.value; }); return o.hour + ':' + o.minute; }
+function familyLock() { const l = D().familyLock; if (!l) return null; if (!(l.until > now())) { delete D().familyLock; store.save(); return null; } return l; }
+function lockView() { const l = familyLock(); return l ? { until: hmOf(l.until), untilAt: l.until, by: l.by || null, at: l.at } : null; }
+function kidsOf(u) { return Object.values(D().users).filter((c) => c.role === 'child' && !c.disabled && (!u || c.parentId === u.id || u.role === 'admin')); }
+function setLock(untilHm, by, actor) {
+  const t = hm(untilHm); if (t === null) fail(400, 'Uhrzeit als HH:MM angeben');
+  let d = (t - localNow().min + 1440) % 1440; if (d === 0) d = 1440;
+  if (d > LOCK_MAX_MIN) fail(400, 'Die Sperre darf höchstens 16 Stunden dauern');
+  const until = Math.floor(now() / 60000) * 60000 + d * 60000;
+  D().familyLock = { until, by: clean(by, 40) || PORTAL_NAME, at: now() };
+  // Offene Anfragen haben sich damit erledigt
+  for (const r of Object.values(timeReqs())) if (r.status === 'open') { r.status = 'expired'; r.decidedAt = now(); pushReq(r); }
+  store.save(); audit(actor, 'familiensperre', 'bis ' + hmOf(until) + ' (' + D().familyLock.by + ')');
+  for (const c of kidsOf(null)) sendTo(c.id, { t: 'playtime' });
+  return lockView();
+}
+function clearLock(by, actor) {
+  const had = !!familyLock(); delete D().familyLock; store.save();
+  if (had) { audit(actor, 'familiensperre-aufgehoben', clean(by, 40) || PORTAL_NAME); for (const c of kidsOf(null)) sendTo(c.id, { t: 'playtime' }); }
+  return { lock: null, removed: had };
+}
 function addBonus(uid, m) { ptRec(uid).bonus += m; histDay(uid).bonus += m; }
 function ptRec(uid) { const t = localNow(); const all = D().playtime || (D().playtime = {}); if (!all[uid] || all[uid].day !== t.day) all[uid] = { day: t.day, sec: 0, bonus: 0, lastTick: 0 }; return all[uid]; }
 function playStatus(u) {
@@ -79,9 +102,11 @@ function playStatus(u) {
   let allowed = true, reason = null;
   if (outside && !exc) { allowed = false; reason = 'window'; }
   if (limit !== null && used >= limit) { allowed = false; reason = reason || 'limit'; }
+  const lk = child ? familyLock() : null;
+  if (lk) { allowed = false; reason = 'lock'; }
   let remaining = limit === null ? null : Math.max(0, limit - used);
   if (to !== null && allowed) { const end = exc ? r.windowUntil : to; remaining = remaining === null ? end - t.min : Math.min(remaining, end - t.min); }
-  const st = { usedMin: used, limitMin: limit, remainingMin: remaining, windowFrom: child ? u.windowFrom || null : null, windowTo: child ? u.windowTo || null : null, bonusMin: r.bonus || 0, allowed, reason };
+  const st = { usedMin: used, limitMin: limit, remainingMin: remaining, windowFrom: child ? u.windowFrom || null : null, windowTo: child ? u.windowTo || null : null, bonusMin: r.bonus || 0, allowed, reason, lockUntil: lk ? hmOf(lk.until) : null };
   if (child) Object.assign(st, requestState(u, st, t));
   return st;
 }
@@ -129,7 +154,7 @@ function grant(c, m) {
     r.windowUntil = Math.max(r.windowUntil || 0, until);
   }
 }
-function playBlockedText(st) { return st.reason === 'window' ? 'Spielen ist nur von ' + st.windowFrom + ' bis ' + st.windowTo + ' Uhr erlaubt' : 'Für heute ist die Spielzeit vorbei'; }
+function playBlockedText(st) { return st.reason === 'lock' ? 'Schlafenszeit – RetroHub ist bis ' + st.lockUntil + ' Uhr gesperrt' : st.reason === 'window' ? 'Spielen ist nur von ' + st.windowFrom + ' bis ' + st.windowTo + ' Uhr erlaubt' : 'Für heute ist die Spielzeit vorbei'; }
 route('GET', '/api/me/playtime', {}, (req, u) => ({ playtime: playStatus(u) }));
 route('POST', '/api/me/playtime/tick', {}, (req, u, b) => {
   const r = ptRec(u.id), game = clean(b.game, 40);
@@ -186,20 +211,43 @@ route('GET', '/api/time-requests', { role: 'adult' }, (req, u) => {
   const list = Object.values(timeReqs()).filter((r) => mayDecide(u, D().users[r.child])).sort((a, b) => (a.status === 'open') === (b.status === 'open') ? b.at - a.at : a.status === 'open' ? -1 : 1);
   return { requests: list.slice(0, 100).map(reqView) };
 });
-route('POST', '/api/time-requests/:id', { role: 'adult' }, (req, u, b, res, p) => {
-  sweepReqs(); const r = timeReqs()[p.id], c = r && D().users[r.child];
+route('POST', '/api/time-requests/:id', { role: 'adult' }, (req, u, b, res, p) => decide(u, p.id, b, ''));
+// Portal mit Steuer-Schlüssel (10.4): im Namen des Portal-Benutzers, gleiche Prüfung wie in der Oberfläche
+route('POST', '/api/portal/time-requests/:id', {}, (req, u, b, res, p) => {
+  if (!req.portalCtrl) fail(403, 'Dafür ist der Steuer-Schlüssel nötig');
+  return decide(u, p.id, b, ' (über ' + PORTAL_NAME + ')');
+});
+function decide(u, id, b, via) {
+  sweepReqs(); const r = timeReqs()[id], c = r && D().users[r.child];
   if (!r || !mayDecide(u, c)) fail(404, 'Anfrage nicht gefunden');
   if (r.status !== 'open') fail(409, r.status === 'expired' ? 'Die Anfrage ist abgelaufen' : r.status === 'withdrawn' ? 'Die Anfrage wurde zurückgezogen' : 'Schon erledigt von ' + displayOf(r.by));
   if (b.decision === 'approve') {
     const m = Number(b.minutes); if (!REQ_GRANT.includes(m)) fail(400, 'Bitte 15, 30 oder 60 Minuten wählen');
     grant(c, m); Object.assign(r, { status: 'approved', by: u.id, grantedMin: m, decidedAt: now() });
-    notify(c.id, 'timereq-answer', u.display + ' hat ja gesagt: ' + m + ' Minuten mehr'); audit(u, 'spielzeit-anfrage-erlaubt', c.name + ' +' + m + ' Min.');
+    notify(c.id, 'timereq-answer', u.display + ' hat ja gesagt: ' + m + ' Minuten mehr'); audit(u, 'spielzeit-anfrage-erlaubt', c.name + ' +' + m + ' Min.' + via);
   } else if (b.decision === 'deny') {
     Object.assign(r, { status: 'denied', by: u.id, decidedAt: now() });
-    notify(c.id, 'timereq-answer', u.display + ' hat nein gesagt'); audit(u, 'spielzeit-anfrage-abgelehnt', c.name);
+    notify(c.id, 'timereq-answer', u.display + ' hat nein gesagt'); audit(u, 'spielzeit-anfrage-abgelehnt', c.name + via);
   } else fail(400, 'Entscheidung fehlt (approve oder deny)');
-  store.save(); pushReq(r); return { request: reqView(r) };
-});
+  store.save(); pushReq(r); return { request: reqView(r), playtime: playStatus(c) };
+}
+// Familiensperre: Portal (Steuer-Schlüssel) setzt/hebt auf, Eltern und Admins heben in der Oberfläche auf
+route('PUT', '/api/portal/lock', { auth: false }, (req, u, b) => { if (!req.portalCtrl) fail(403, 'Dafür ist der Steuer-Schlüssel nötig'); return { lock: setLock(b.until, b.by, null) }; });
+route('DELETE', '/api/portal/lock', { auth: false }, (req, u, b) => { if (!req.portalCtrl) fail(403, 'Dafür ist der Steuer-Schlüssel nötig'); return clearLock(b.by, null); });
+route('GET', '/api/family-lock', { role: 'adult' }, () => ({ lock: lockView() }));
+route('DELETE', '/api/family-lock', { role: 'adult' }, (req, u) => clearLock(u.display, u));
+/* Kinder eines Erwachsenen für die Portal-Kachel (10.4): heute, gerade gespielt (nur sichtbare Spiele), diese Woche */
+function childView(viewer, c) {
+  const st = playStatus(c), pl = playing.get(c.id), recent = pl && pl.at >= now() - 120000;
+  const gm = recent && /^g(\d+)/.exec(pl.game), g = gm && lib()[gm[1]];
+  const w = week(c, 0), top = w.top.find((x) => canSee(viewer, lib()[String(x.gid)]));
+  const reqs = Object.values(timeReqs()).filter((r) => r.child === c.id && r.day >= w.from && r.status !== 'withdrawn');
+  return { id: c.id, display: c.display, color: c.color || null, usedMin: st.usedMin, limitMin: st.limitMin, remainingMin: st.remainingMin,
+    allowed: st.allowed, reason: st.reason, windowFrom: st.windowFrom, windowTo: st.windowTo, lockUntil: st.lockUntil,
+    playing: recent ? { title: g && canSee(viewer, g) ? g.title : null } : null,
+    week: { totalMin: w.totalMin, topTitle: top ? top.title : null, asked: reqs.length, approved: reqs.filter((r) => r.status === 'approved').length } };
+}
+function kidsState() { return kidsOf(null).map((c) => { const st = playStatus(c), pl = playing.get(c.id); return { name: c.name, display: c.display, playing: !!(pl && pl.at >= now() - 120000), allowed: st.allowed, reason: st.reason }; }); }
 
 /* Übersicht für eine Kachel im Heimnetz-Portal (9.5): nur angemeldet, keine Spieldateien, keine fremden Kontodaten */
 route('GET', '/api/portal/summary', {}, (req, u) => {
@@ -211,8 +259,9 @@ route('GET', '/api/portal/summary', {}, (req, u) => {
   return { version: VERSION, status: 'ok', games: Object.values(lib()).filter((g) => canSee(u, g)).length, lastPlayed,
     playingNow: [...playing.values()].filter((x) => x.at >= recent).length, netplayRooms: netRooms.size, couchSessions: couches.size,
     playtimeToday: u.role === 'child' ? playStatus(u) : null,
+    children: u.role === 'child' ? null : kidsOf(u).map((c) => childView(u, c)), lock: lockView(),
     // 9.7: häufig gespielte Spiele dieser Woche (für die Portal-Kachel); nur Spiele, die die Person sehen darf
     week: (() => { const w = week(u, 0); return { from: w.from, to: w.to, totalMin: w.totalMin, top: w.top.filter((x) => canSee(u, lib()[String(x.gid)])).map((x) => ({ id: x.gid, title: x.title, min: x.min, cover: x.cover, play: '/#play/' + x.gid })) }; })() };
 });
 
-module.exports = { LIMITS, REQ_PER_DAY, EXC_UNTIL, hm, ptRec, playStatus, playBlockedText, history, week, weekOffset, addBonus, timeReqs, reqView, sweepReqs };
+module.exports = { lockView, kidsState, LIMITS, REQ_PER_DAY, EXC_UNTIL, hm, ptRec, playStatus, playBlockedText, history, week, weekOffset, addBonus, timeReqs, reqView, sweepReqs };
